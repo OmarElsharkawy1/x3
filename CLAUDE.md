@@ -10,7 +10,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 
 ## v0.1 scope (built)
 
-- **Admins** sign in with Google. The first user creates a club and becomes `owner`. Other admins join through **email invites** and become admins on first sign-in with that Google account.
+- **Admins** sign in with Google. The app is **invite-only** (Omar's decision): only emails invited from the Admins page become admins, on first sign-in with that Google account. Anyone else who signs in sees "You're not an organizer yet" and can do nothing. Clubs aren't created from the app: `firestore.rules` refuse it (`allow create: if false`). Omar's club already exists. To allow another club, change that one rule (the line to use is commented next to it).
 - **Anyone with a tournament link** (`/t/:id`) sees it **live and read-only**, with no account.
 - **Tournament formats:** 8 teams (2 groups × 4) or 10 teams (2 groups × 5, one team per group rests each round).
   - **Group stage:** 4 courts. Group A plays on courts 1–2 and Group B on courts 3–4. Every pair meets once.
@@ -75,7 +75,7 @@ tournaments/{tid}/matches/{id}      id "A-r{round}-{k}" | "SF1" | "SF2" | "F"; s
 
 - **Standings and the bracket are computed on the client**, never stored. Keep it that way in v0.1.
 - Knockout `team1` and `team2` are written when an admin saves a knockout score; until then they're derived from the standings.
-- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. The owner can remove admins; anyone can leave.
+- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. Nobody can create a club (invite-only). The owner can remove admins; anyone can leave.
 
 ## Status and known gaps
 

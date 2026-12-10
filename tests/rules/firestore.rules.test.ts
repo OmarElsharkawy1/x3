@@ -85,12 +85,21 @@ async function count(path: string): Promise<number> {
   return n;
 }
 
-/** Sign in for the first time and start a club. */
+/**
+ * The app is invite-only: clubs aren't created from it. Set one up directly
+ * (the way SH-Court exists in production) with `p` as owner, then `p` signs in.
+ */
 async function startClub(p: Person, name = "X3 Padel"): Promise<string> {
+  const clubId = `club-${p.uid}`;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore() as unknown as Firestore;
+    await setDoc(doc(db, "clubs", clubId), { name, ownerUid: p.uid });
+    await setDoc(doc(db, "clubs", clubId, "admins", p.uid), { role: "owner", email: p.email.toLowerCase(), displayName: p.displayName });
+    await setDoc(doc(db, "users", p.uid), { clubId, email: p.email.toLowerCase(), displayName: p.displayName });
+  });
   as(p);
-  expect(await api.loadMembership(user(p))).toBeNull();
-  const m = await api.createClub(user(p), name);
-  return m.clubId;
+  expect(await api.loadMembership(user(p))).toEqual({ clubId, clubName: name, role: "owner" });
+  return clubId;
 }
 /** Owner invites `p`, then `p` signs in and becomes an admin. */
 async function addAdmin(owner: Person, clubId: string, p: Person) {
@@ -138,10 +147,13 @@ describe("user records", () => {
 });
 
 describe("clubs and the owner", () => {
-  it("the first person starts a club and becomes its owner", async () => {
-    const clubId = await startClub(OMAR);
+  it("nobody can start a new club from the app, not even an existing owner (invite-only)", async () => {
+    await startClub(OMAR);
+    as(EVE);
+    expect(await api.loadMembership(user(EVE))).toBeNull(); // signed in, but nothing to manage
+    await assertFails(api.createClub(user(EVE), "Eve's club"));
     as(OMAR);
-    expect(await api.loadMembership(user(OMAR))).toEqual({ clubId, clubName: "X3 Padel", role: "owner" });
+    await assertFails(api.createClub(user(OMAR), "Second club"));
   });
 
   it("you can't create a club in someone else's name", async () => {

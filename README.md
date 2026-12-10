@@ -60,7 +60,12 @@ Your app is live at `https://<project-id>.web.app`.
 
 ## 4. First use
 
-1. Sign in with Google → **Start a new club** (you become the owner).
+1. The app is invite-only, so clubs can't be created from it. On a brand-new project, sign in once, then make the first club by hand in the Firebase console (**Firestore → Start collection**). Your uid is under **Authentication → Users**.
+   - `clubs/<any-id>`: `name` (your club's name), `ownerUid` (your uid)
+   - `clubs/<that-id>/admins/<your uid>`: `role` = `owner`, `email`, `displayName`
+   - `users/<your uid>`: add `clubId` = `<that-id>`
+
+   Sign in again and you're the owner.
 2. **Admins** (top bar) → invite your co-organizers by their Google email. They become admins the first time they sign in.
 3. **+ New tournament** → date, start time, 8 or 10 teams, team names.
 4. On the tournament page: **Share link** for players, **Schedule image** for WhatsApp, enter games on each match card.
