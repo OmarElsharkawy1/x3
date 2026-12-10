@@ -1,0 +1,73 @@
+rules_version = '2';
+// X3 Padel — v1 (admins edit, anyone with a tournament link reads).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function isAdmin(clubId) {
+      return signedIn() && exists(/databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid));
+    }
+    function tournamentClub(tid) {
+      return get(/databases/$(database)/documents/tournaments/$(tid)).data.clubId;
+    }
+
+    // Each person can read and write only their own user record.
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    match /clubs/{clubId} {
+      allow read: if isAdmin(clubId);
+      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
+                    && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      match /admins/{uid} {
+        allow read: if isAdmin(clubId);
+        // Owner adds themselves while creating the club (same batch),
+        // or an invited person accepts their own invite.
+        allow create: if signedIn() && uid == request.auth.uid && (
+          (request.resource.data.role == "owner"
+             && getAfter(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid)
+          || (request.resource.data.role == "admin"
+             && exists(/databases/$(database)/documents/invites/$(myEmail()))
+             && get(/databases/$(database)/documents/invites/$(myEmail())).data.clubId == clubId)
+        );
+        // The owner can remove admins; anyone can leave. The owner record stays.
+        allow delete: if signedIn() && resource.data.role != "owner" && (
+          uid == request.auth.uid
+          || get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid
+        );
+      }
+    }
+
+    // Pending admin invites, keyed by lower-case email.
+    match /invites/{email} {
+      allow read: if signedIn() && (myEmail() == email || isAdmin(resource.data.clubId));
+      allow create: if isAdmin(request.resource.data.clubId)
+                    && request.resource.data.role == "admin"
+                    && email == email.lower();
+      allow delete: if signedIn() && (myEmail() == email || isAdmin(resource.data.clubId));
+    }
+
+    match /tournaments/{tid} {
+      allow read: if true; // anyone with the link
+      allow create: if isAdmin(request.resource.data.clubId)
+                    && request.resource.data.teamsPerGroup in [4, 5];
+      allow update: if isAdmin(resource.data.clubId)
+                    && request.resource.data.clubId == resource.data.clubId
+                    && request.resource.data.teamsPerGroup in [4, 5];
+      allow delete: if isAdmin(resource.data.clubId);
+
+      match /teams/{teamId} {
+        allow read: if true;
+        allow write: if isAdmin(tournamentClub(tid)) || isAdmin(getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId);
+      }
+      match /matches/{matchId} {
+        allow read: if true;
+        allow write: if isAdmin(tournamentClub(tid)) || isAdmin(getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId);
+      }
+    }
+  }
+}

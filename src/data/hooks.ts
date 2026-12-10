@@ -1,0 +1,148 @@
+import { useEffect, useState } from "react";
+import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
+import { collection, doc, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { auth, db } from "../firebase";
+import { loadMembership, type Membership } from "./api";
+import type { Match, Team, Tournament } from "../lib/types";
+
+export interface Session {
+  loading: boolean;
+  user: User | null;
+  membership: Membership | null;
+  setMembership: (m: Membership | null) => void;
+  error: string | null;
+}
+
+export function useSession(): Session {
+  const [user, setUser] = useState<User | null>(null);
+  const [membership, setMembership] = useState<Membership | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    getRedirectResult(auth).catch((e) => setError(friendlyAuthError(e)));
+    return onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      setMembership(null);
+      if (!u) { setLoading(false); return; }
+      setLoading(true);
+      try {
+        setMembership(await loadMembership(u));
+        setError(null);
+      } catch (e) {
+        console.error(e);
+        setError("Couldn't load your club. Check your connection and reload.");
+      } finally {
+        setLoading(false);
+      }
+    });
+  }, []);
+
+  return { loading, user, membership, setMembership, error };
+}
+
+export function friendlyAuthError(e: any): string {
+  switch (e?.code) {
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return "Sign-in was closed before it finished. Tap Sign in with Google to try again.";
+    case "auth/network-request-failed":
+      return "No connection. Connect to the internet and try again.";
+    case "auth/unauthorized-domain":
+      return "This web address isn't allowed to sign in yet. Add it in Firebase → Authentication → Settings → Authorized domains.";
+    default:
+      return e?.message ? `Sign-in failed: ${e.message}` : "Sign-in failed. Try again.";
+  }
+}
+
+export interface TournamentData {
+  loading: boolean;
+  notFound: boolean;
+  tournament: Tournament | null;
+  teams: Team[];
+  matches: Match[];
+  fromCache: boolean;
+}
+
+/** Live tournament: the doc plus its teams and matches. Works signed out (read-only). */
+export function useTournament(id: string | undefined): TournamentData {
+  const [tournament, setTournament] = useState<Tournament | null>(null);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false });
+  const [notFound, setNotFound] = useState(false);
+  const [fromCache, setFromCache] = useState(false);
+
+  useEffect(() => {
+    if (!id) return;
+    setLoaded({ t: false, teams: false, matches: false });
+    const opts = { includeMetadataChanges: true };
+    const u1 = onSnapshot(doc(db, "tournaments", id), opts, (s) => {
+      setFromCache(s.metadata.fromCache);
+      if (!s.exists()) { setNotFound(true); setTournament(null); }
+      else { setNotFound(false); setTournament({ id: s.id, ...(s.data() as Omit<Tournament, "id">) }); }
+      setLoaded((l) => ({ ...l, t: true }));
+    }, () => { setNotFound(true); setLoaded((l) => ({ ...l, t: true })); });
+    const u2 = onSnapshot(collection(db, "tournaments", id, "teams"), (s) => {
+      setTeams(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Team, "id">) })));
+      setLoaded((l) => ({ ...l, teams: true }));
+    });
+    const u3 = onSnapshot(collection(db, "tournaments", id, "matches"), (s) => {
+      setMatches(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Match, "id">) })));
+      setLoaded((l) => ({ ...l, matches: true }));
+    });
+    return () => { u1(); u2(); u3(); };
+  }, [id]);
+
+  return {
+    loading: !(loaded.t && (notFound || (loaded.teams && loaded.matches))),
+    notFound,
+    tournament,
+    teams,
+    matches,
+    fromCache,
+  };
+}
+
+export function useClubTournaments(clubId: string | undefined) {
+  const [list, setList] = useState<Tournament[] | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    const q = query(collection(db, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"));
+    return onSnapshot(q, (s) => setList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tournament, "id">) }))), (e) => {
+      console.error(e);
+      setList([]);
+    });
+  }, [clubId]);
+  return list;
+}
+
+export interface AdminRow { uid: string; role: string; email: string; displayName: string }
+export interface InviteRow { email: string }
+
+export function useClubAdmins(clubId: string | undefined) {
+  const [admins, setAdmins] = useState<AdminRow[]>([]);
+  const [invites, setInvites] = useState<InviteRow[]>([]);
+  useEffect(() => {
+    if (!clubId) return;
+    const u1 = onSnapshot(collection(db, "clubs", clubId, "admins"), (s) =>
+      setAdmins(s.docs.map((d) => ({ uid: d.id, ...(d.data() as any) }))),
+    );
+    const u2 = onSnapshot(query(collection(db, "invites"), where("clubId", "==", clubId)), (s) =>
+      setInvites(s.docs.map((d) => ({ email: d.id }))),
+    );
+    return () => { u1(); u2(); };
+  }, [clubId]);
+  return { admins, invites };
+}
+
+export function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
+  return online;
+}
