@@ -1,0 +1,439 @@
+/**
+ * Security rules tests: run the app's real Firestore code (src/data/api.ts)
+ * against the Firestore emulator as different people.
+ *
+ *   npm run test:rules
+ *
+ * Needs Java (the emulator is a .jar). Uses the offline "demo-" project, so
+ * nothing touches a real Firebase project.
+ */
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  type Firestore,
+} from "firebase/firestore";
+import type { Match, Tournament } from "../../src/lib/types";
+
+// api.ts imports `db` from src/firebase. Swap it for the emulator connection
+// of whoever is "signed in" in the current test step.
+const h = vi.hoisted(() => ({ db: null as unknown }));
+vi.mock("../../src/firebase", () => ({
+  get db() { return h.db; },
+  auth: {},
+}));
+const api = await import("../../src/data/api");
+
+interface Person { uid: string; email: string; displayName: string }
+const OMAR: Person = { uid: "omar", email: "omar@example.com", displayName: "Omar" };
+// Mixed case on purpose: Google can return it, invites are keyed lower-case.
+const SARA: Person = { uid: "sara", email: "Sara@Example.com", displayName: "Sara" };
+const EVE: Person = { uid: "eve", email: "eve@example.com", displayName: "Eve" };
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  env = await initializeTestEnvironment({
+    projectId: "demo-x3-padel",
+    firestore: { rules: readFileSync("firestore.rules", "utf8") },
+  });
+});
+afterAll(() => env?.cleanup());
+beforeEach(() => env.clearFirestore());
+
+/** Act as a signed-in person. Returns their Firestore; api.ts uses it too. */
+function as(p: Person): Firestore {
+  h.db = env.authenticatedContext(p.uid, { email: p.email, email_verified: true }).firestore();
+  return h.db as Firestore;
+}
+/** Act as someone with only the tournament link (not signed in). */
+function asGuest(): Firestore {
+  h.db = env.unauthenticatedContext().firestore();
+  return h.db as Firestore;
+}
+const user = (p: Person) => ({ uid: p.uid, email: p.email, displayName: p.displayName, photoURL: null }) as any;
+
+/** Read without rules, to check what actually got stored. */
+async function peek<T = any>(path: string): Promise<T | undefined> {
+  let out: T | undefined;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const s = await getDoc(doc(ctx.firestore() as unknown as Firestore, path));
+    out = s.exists() ? (s.data() as T) : undefined;
+  });
+  return out;
+}
+async function count(path: string): Promise<number> {
+  let n = 0;
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    n = (await getDocs(collection(ctx.firestore() as unknown as Firestore, path))).size;
+  });
+  return n;
+}
+
+/** Sign in for the first time and start a club. */
+async function startClub(p: Person, name = "X3 Padel"): Promise<string> {
+  as(p);
+  expect(await api.loadMembership(user(p))).toBeNull();
+  const m = await api.createClub(user(p), name);
+  return m.clubId;
+}
+/** Owner invites `p`, then `p` signs in and becomes an admin. */
+async function addAdmin(owner: Person, clubId: string, p: Person) {
+  as(owner);
+  await api.inviteAdmin(clubId, p.email, owner.uid);
+  as(p);
+  const m = await api.loadMembership(user(p));
+  expect(m).toMatchObject({ clubId, role: "admin" });
+}
+const newTournament = (teamsPerGroup: 4 | 5) => ({
+  name: "Thursday night",
+  date: "2026-12-10",
+  startTime: "21:00",
+  matchMinutes: 20,
+  teamsPerGroup,
+  teamNames: { A1: "Omar & Ali", B1: "Sara & Mona" },
+});
+async function loadTournament(db: Firestore, tid: string): Promise<Tournament> {
+  const s = await getDoc(doc(db, "tournaments", tid));
+  return { id: s.id, ...(s.data() as Omit<Tournament, "id">) };
+}
+async function loadMatch(db: Firestore, tid: string, id: string): Promise<Match> {
+  const s = await getDoc(doc(db, "tournaments", tid, "matches", id));
+  return { id: s.id, ...(s.data() as Omit<Match, "id">) };
+}
+
+/* ------------------------------------------------------------------ */
+
+describe("user records", () => {
+  it("first sign-in creates your record and later sign-ins update it", async () => {
+    as(OMAR);
+    await assertSucceeds(api.loadMembership(user(OMAR)));
+    await assertSucceeds(api.loadMembership(user(OMAR)));
+    expect(await peek("users/omar")).toMatchObject({ email: "omar@example.com" });
+  });
+
+  it("nobody else can read or write your record", async () => {
+    as(OMAR);
+    await api.loadMembership(user(OMAR));
+    const eve = as(EVE);
+    await assertFails(getDoc(doc(eve, "users/omar")));
+    await assertFails(setDoc(doc(eve, "users/omar"), { clubId: "x" }));
+    await assertFails(getDoc(doc(asGuest(), "users/omar")));
+  });
+});
+
+describe("clubs and the owner", () => {
+  it("the first person starts a club and becomes its owner", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    expect(await api.loadMembership(user(OMAR))).toEqual({ clubId, clubName: "X3 Padel", role: "owner" });
+  });
+
+  it("you can't create a club in someone else's name", async () => {
+    const eve = as(EVE);
+    await assertFails(setDoc(doc(eve, "clubs/fake"), { name: "Fake", ownerUid: "omar" }));
+  });
+
+  it("you can't make yourself owner or admin of someone else's club", async () => {
+    const clubId = await startClub(OMAR);
+    const eve = as(EVE);
+    await assertFails(setDoc(doc(eve, "clubs", clubId, "admins", "eve"), { role: "owner", email: EVE.email }));
+    await assertFails(setDoc(doc(eve, "clubs", clubId, "admins", "eve"), { role: "admin", email: EVE.email }));
+  });
+
+  it("only the club's admins can see the club and its admin list", async () => {
+    const clubId = await startClub(OMAR);
+    const eve = as(EVE);
+    await assertFails(getDoc(doc(eve, "clubs", clubId)));
+    await assertFails(getDocs(collection(eve, "clubs", clubId, "admins")));
+    await assertFails(getDoc(doc(eve, "clubs", clubId, "admins", "omar")));
+    await assertSucceeds(getDoc(doc(eve, "clubs", clubId, "admins", "eve"))); // own record only: "not an admin"
+    await assertFails(getDoc(doc(asGuest(), "clubs", clubId)));
+    const omar = as(OMAR);
+    await assertSucceeds(getDocs(collection(omar, "clubs", clubId, "admins")));
+  });
+
+  it("the owner can rename the club but can't hand it away; others can't edit it", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    await assertSucceeds(updateDoc(doc(omar, "clubs", clubId), { name: "X3" }));
+    await assertFails(updateDoc(doc(omar, "clubs", clubId), { ownerUid: "eve" }));
+    const eve = as(EVE);
+    await assertFails(updateDoc(doc(eve, "clubs", clubId), { name: "Mine now" }));
+  });
+});
+
+describe("admin invites", () => {
+  it("an invited person becomes an admin the first time they sign in", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    await assertSucceeds(api.inviteAdmin(clubId, "  Sara@Example.com ", OMAR.uid));
+    expect(await peek("invites/sara@example.com")).toMatchObject({ clubId, role: "admin" });
+
+    as(SARA);
+    expect(await api.loadMembership(user(SARA))).toEqual({ clubId, clubName: "X3 Padel", role: "admin" });
+    expect(await peek("invites/sara@example.com")).toBeUndefined();
+    expect(await peek(`clubs/${clubId}/admins/sara`)).toMatchObject({ role: "admin" });
+    // Next sign-in finds the club through the user record.
+    expect(await api.loadMembership(user(SARA))).toEqual({ clubId, clubName: "X3 Padel", role: "admin" });
+  });
+
+  it("people outside the club can't invite to it", async () => {
+    const clubId = await startClub(OMAR);
+    as(EVE);
+    await assertFails(api.inviteAdmin(clubId, "friend@example.com", EVE.uid));
+  });
+
+  it("you can't join a club without an invite, or with another club's invite", async () => {
+    const club1 = await startClub(OMAR);
+    const club2 = await startClub(EVE, "Other club");
+    as(OMAR);
+    await api.inviteAdmin(club1, SARA.email, OMAR.uid);
+    const sara = as(SARA);
+    await assertFails(setDoc(doc(sara, "clubs", club2, "admins", "sara"), { role: "admin", email: "sara@example.com" }));
+    const stranger = as({ uid: "x", email: "x@example.com", displayName: "X" });
+    await assertFails(setDoc(doc(stranger, "clubs", club1, "admins", "x"), { role: "admin", email: "x@example.com" }));
+  });
+
+  it("an invite can't make someone owner, and invite keys must be lower-case", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    await assertFails(setDoc(doc(omar, "invites/a@example.com"), { clubId, role: "owner" }));
+    await assertFails(setDoc(doc(omar, "invites/A@example.com"), { clubId, role: "admin" }));
+  });
+
+  it("admins see their club's pending invites; others don't", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    await api.inviteAdmin(clubId, "a@example.com", OMAR.uid);
+    const q = (db: Firestore) => getDocs(query(collection(db, "invites"), where("clubId", "==", clubId)));
+    await assertSucceeds(q(as(OMAR)));
+    await assertFails(q(as(EVE)));
+  });
+
+  it("an admin can send the same invite again", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    await api.inviteAdmin(clubId, "a@example.com", OMAR.uid);
+    await assertSucceeds(api.inviteAdmin(clubId, "a@example.com", OMAR.uid));
+    const omar = as(OMAR);
+    await assertFails(setDoc(doc(omar, "invites/a@example.com"), { clubId, role: "owner" }));
+  });
+
+  it("another club can't take over a pending invite", async () => {
+    const club1 = await startClub(OMAR);
+    const club2 = await startClub(EVE, "Other club");
+    as(OMAR);
+    await api.inviteAdmin(club1, "a@example.com", OMAR.uid);
+    as(EVE);
+    await assertFails(api.inviteAdmin(club2, "a@example.com", EVE.uid));
+    expect(await peek("invites/a@example.com")).toMatchObject({ clubId: club1 });
+  });
+
+  it("admins can cancel an invite; others can't", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    await api.inviteAdmin(clubId, "a@example.com", OMAR.uid);
+    as(EVE);
+    await assertFails(api.cancelInvite("a@example.com"));
+    as(OMAR);
+    await assertSucceeds(api.cancelInvite("a@example.com"));
+  });
+});
+
+describe("removing admins", () => {
+  it("the owner can remove an admin, who then can't edit anything", async () => {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await assertSucceeds(api.removeAdmin(clubId, "sara"));
+
+    const sara = as(SARA);
+    const m = await loadMatch(sara, tid, "A-r0-0");
+    await assertFails(api.saveScore(tid, m, 1, 6, "sara"));
+  });
+
+  it("a removed admin can still sign in, and lands on club setup", async () => {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    as(OMAR);
+    await api.removeAdmin(clubId, "sara");
+    as(SARA);
+    expect(await api.loadMembership(user(SARA))).toBeNull();
+  });
+
+  it("a removed admin who is invited again gets back in", async () => {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    as(OMAR);
+    await api.removeAdmin(clubId, "sara");
+    await addAdmin(OMAR, clubId, SARA);
+  });
+
+  it("an admin can leave, but can't remove others; nobody can remove the owner", async () => {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    await addAdmin(OMAR, clubId, { uid: "ali", email: "ali@example.com", displayName: "Ali" });
+    as(SARA);
+    await assertFails(api.removeAdmin(clubId, "ali"));
+    await assertFails(api.removeAdmin(clubId, "omar"));
+    await assertSucceeds(api.removeAdmin(clubId, "sara"));
+    as(OMAR);
+    await assertFails(api.removeAdmin(clubId, "omar"));
+  });
+});
+
+describe("tournaments", () => {
+  for (const n of [4, 5] as const) {
+    it(`an admin creates a ${n * 2}-team tournament with all its teams and matches`, async () => {
+      const clubId = await startClub(OMAR);
+      as(OMAR);
+      const tid = await assertSucceeds(api.createTournament(clubId, OMAR.uid, newTournament(n)));
+      expect(await count(`tournaments/${tid}/teams`)).toBe(10);
+      expect(await count(`tournaments/${tid}/matches`)).toBe(n === 4 ? 15 : 23);
+    });
+  }
+
+  it("anyone with the link reads the tournament live, without signing in", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    const guest = asGuest();
+    await assertSucceeds(getDoc(doc(guest, "tournaments", tid)));
+    await assertSucceeds(getDocs(collection(guest, "tournaments", tid, "teams")));
+    await assertSucceeds(getDocs(collection(guest, "tournaments", tid, "matches")));
+  });
+
+  it("the home page lists the club's tournaments", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    const list = await assertSucceeds(
+      getDocs(query(collection(omar, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"))),
+    );
+    expect(list.size).toBe(1);
+  });
+
+  it("guests and outsiders can't create, edit or delete a club's tournaments", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await startClub(EVE, "Other club"); // Eve is an admin, but of a different club
+
+    for (const act of [() => as(EVE), () => asGuest()]) {
+      const db = act();
+      const t = await loadTournament(db, tid);
+      const m = await loadMatch(db, tid, "A-r0-0");
+      await assertFails(api.createTournament(clubId, "eve", newTournament(4)));
+      await assertFails(api.saveScore(tid, m, 1, 6, "eve"));
+      await assertFails(api.saveTiebreak(tid, m, 1, "eve"));
+      await assertFails(api.saveTeamNames(tid, { A1: "Hacked" }));
+      await assertFails(api.updateTournament(tid, { name: "Hacked" }));
+      await assertFails(api.setFormat(t, 5));
+      await assertFails(api.clearScores(t));
+      await assertFails(api.resetTeams(t));
+      await assertFails(api.deleteTournament(tid));
+      await assertFails(updateDoc(doc(db, "tournaments", tid, "teams", "A1"), { name: "Hacked" }));
+    }
+    expect(await count(`tournaments/${tid}/matches`)).toBe(15);
+  });
+
+  it("an invited admin can run the whole night", async () => {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    const sara = as(SARA);
+    const tid = await assertSucceeds(api.createTournament(clubId, "sara", newTournament(4)));
+
+    await assertSucceeds(api.updateTournament(tid, { name: "Friday night", startTime: "20:30", matchMinutes: 25 }));
+    await assertSucceeds(api.saveTeamNames(tid, { A1: "New name", B2: "Other" }));
+    await assertSucceeds(api.saveScore(tid, await loadMatch(sara, tid, "A-r0-0"), 1, 6, "sara"));
+    await assertSucceeds(api.saveScore(tid, await loadMatch(sara, tid, "A-r0-0"), 2, 4, "sara"));
+    const sf1 = await loadMatch(sara, tid, "SF1");
+    await assertSucceeds(api.saveScore(tid, sf1, 1, 5, "sara", ["A1", "B2"]));
+    await assertSucceeds(api.saveTiebreak(tid, sf1, 1, "sara"));
+    expect(await peek(`tournaments/${tid}/matches/SF1`)).toMatchObject({ team1: "A1", team2: "B2", score1: 5, tiebreakWinner: 1 });
+  });
+
+  it("switching 8 ↔ 10 teams rebuilds the schedule", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await api.saveScore(tid, await loadMatch(omar, tid, "A-r0-0"), 1, 6, OMAR.uid);
+
+    await assertSucceeds(api.setFormat(await loadTournament(omar, tid), 5));
+    expect(await count(`tournaments/${tid}/matches`)).toBe(23);
+    expect(await peek(`tournaments/${tid}`)).toMatchObject({ teamsPerGroup: 5 });
+    expect(await peek(`tournaments/${tid}/matches/A-r0-0`)).toMatchObject({ score1: null });
+
+    await assertSucceeds(api.setFormat(await loadTournament(omar, tid), 4));
+    expect(await count(`tournaments/${tid}/matches`)).toBe(15);
+  });
+
+  it("clear scores and reset teams work on the biggest (10-team) format", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(5));
+    await api.saveScore(tid, await loadMatch(omar, tid, "B-r1-1"), 2, 3, OMAR.uid);
+
+    await assertSucceeds(api.clearScores(await loadTournament(omar, tid)));
+    expect(await peek(`tournaments/${tid}/matches/B-r1-1`)).toMatchObject({ score2: null });
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ name: "Omar & Ali" });
+
+    await assertSucceeds(api.resetTeams(await loadTournament(omar, tid)));
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ name: "" });
+    expect(await count(`tournaments/${tid}/matches`)).toBe(23);
+  });
+
+  it("an admin deletes a tournament with all its teams and matches", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(5));
+    await assertSucceeds(api.deleteTournament(tid));
+    expect(await peek(`tournaments/${tid}`)).toBeUndefined();
+    expect(await count(`tournaments/${tid}/teams`)).toBe(0);
+    expect(await count(`tournaments/${tid}/matches`)).toBe(0);
+  });
+
+  it("a tournament can't move to another club or get an unknown format", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await assertFails(updateDoc(doc(omar, "tournaments", tid), { clubId: "other" }));
+    await assertFails(updateDoc(doc(omar, "tournaments", tid), { teamsPerGroup: 6 }));
+    await assertFails(setDoc(doc(omar, "tournaments/bad"), { clubId, name: "Bad", teamsPerGroup: 3 }));
+    await assertSucceeds(setDoc(doc(omar, "tournaments/good"), { clubId, name: "Good", teamsPerGroup: 5 }));
+  });
+
+  it("teams and matches can't be written under a tournament that doesn't exist", async () => {
+    await startClub(OMAR);
+    const omar = as(OMAR);
+    await assertFails(setDoc(doc(omar, "tournaments/nope/matches/F"), { score1: 1 }));
+    await assertFails(setDoc(doc(omar, "tournaments/nope/teams/A1"), { name: "x" }));
+  });
+
+  it("admins of another club can't plant teams or matches in this club's tournament", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await startClub(EVE, "Other club");
+    const eve = as(EVE);
+    await assertFails(setDoc(doc(eve, "tournaments", tid, "matches", "X"), { score1: 1 }));
+    await assertFails(deleteDoc(doc(eve, "tournaments", tid, "teams", "A1")));
+  });
+});

@@ -24,7 +24,9 @@ service cloud.firestore {
                     && request.resource.data.ownerUid == resource.data.ownerUid;
 
       match /admins/{uid} {
-        allow read: if isAdmin(clubId);
+        // Admins see the list. Anyone may check their own record, so a removed
+        // admin's sign-in finds "not an admin" instead of a permission error.
+        allow read: if isAdmin(clubId) || (signedIn() && uid == request.auth.uid);
         // Owner adds themselves while creating the club (same batch),
         // or an invited person accepts their own invite.
         allow create: if signedIn() && uid == request.auth.uid && (
@@ -48,6 +50,10 @@ service cloud.firestore {
       allow create: if isAdmin(request.resource.data.clubId)
                     && request.resource.data.role == "admin"
                     && email == email.lower();
+      // Sending the same invite again. Only the inviting club, which keeps it.
+      allow update: if isAdmin(resource.data.clubId)
+                    && request.resource.data.clubId == resource.data.clubId
+                    && request.resource.data.role == "admin";
       allow delete: if signedIn() && (myEmail() == email || isAdmin(resource.data.clubId));
     }
 

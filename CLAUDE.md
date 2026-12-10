@@ -35,6 +35,7 @@ React 19 + TypeScript + Vite 6, `vite-plugin-pwa`, Firebase JS SDK v11 (Auth wit
 ```bash
 npm install
 npm test            # vitest: schedule/standings/bracket logic (src/lib/logic.test.ts)
+npm run test:rules  # firestore.rules against the Firestore emulator (needs Java; offline demo project)
 npm run dev         # needs .env.local (see .env.example)
 npm run build       # tsc -b && vite build
 npm run deploy      # build + firebase deploy (hosting + firestore rules/indexes)
@@ -55,6 +56,7 @@ src/components/          TeamNameFields, InstallHint
 firestore.rules          security rules
 firestore.indexes.json   tournaments: clubId ASC + date DESC
 docs/DATA_MODEL.md       current schema + how it grows
+tests/rules/             rules tests: run the real src/data/api.ts against the emulator as different people
 ```
 
 ## Data model (v0.1)
@@ -73,12 +75,13 @@ tournaments/{tid}/matches/{id}      id "A-r{round}-{k}" | "SF1" | "SF2" | "F"; s
 
 - **Standings and the bracket are computed on the client**, never stored. Keep it that way in v0.1.
 - Knockout `team1` and `team2` are written when an admin saves a knockout score; until then they're derived from the standings.
-- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins. The owner can remove admins; anyone can leave.
+- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. The owner can remove admins; anyone can leave.
 
 ## Status and known gaps
 
 - **Firebase isn't set up yet.** Omar is following README.md (create the project, enable Google sign-in, create Firestore, fill `.env.local`, set `.firebaserc` from `demo-x3-padel` to the real ID, `firebase deploy --only firestore`, then `npm run deploy`).
-- **Not yet tested against real Firebase.** The rules and real Google sign-in have never run: the Firebase emulator couldn't be downloaded in the build environment. The UI was tested end-to-end against an in-memory Firestore stand-in, and the logic has unit tests. **First priority if anything fails: test `firestore.rules` with the emulator** (consider adding `@firebase/rules-unit-testing` tests).
+- **Rules are tested against the emulator** (`npm run test:rules`, 31 tests): every write path in `api.ts`, including the biggest batches (10-team reset, 57 writes), plus outsiders, guests and other clubs being refused. That run found and fixed two bugs: a removed admin couldn't sign in again, and re-sending an invite failed. Add a test here whenever a rule or a write path changes.
+- **Still never run against real Firebase:** real Google sign-in (popup and the iPhone redirect) and the production deploy of rules and indexes.
 - **iPhone sign-in:** `signInWithRedirect` is used in standalone PWA mode and popups otherwise. After the first deploy, set `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.web.app` and add `https://<project-id>.web.app/__/auth/handler` to the Google OAuth client's authorized redirect URIs, then redeploy.
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.
 - **Google Fonts:** Montserrat and Inter are loaded from Google Fonts with system fallbacks.
