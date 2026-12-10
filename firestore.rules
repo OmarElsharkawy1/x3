@@ -19,7 +19,10 @@ service cloud.firestore {
 
     match /clubs/{clubId} {
       allow read: if isAdmin(clubId);
-      allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      // Invite-only: clubs aren't created from the app, so signing in gives an
+      // uninvited person nothing to manage. To let an owner start a club, use:
+      //   allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
+      allow create: if false;
       allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
                     && request.resource.data.ownerUid == resource.data.ownerUid;
 

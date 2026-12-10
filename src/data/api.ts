@@ -89,6 +89,7 @@ export async function loadMembership(user: User): Promise<Membership | null> {
   return null;
 }
 
+/** Not offered in the app: firestore.rules refuse new clubs (invite-only). Kept for a future second club. */
 export async function createClub(user: User, name: string): Promise<Membership> {
   const clubRef = doc(collection(db, "clubs"));
   const batch = writeBatch(db);

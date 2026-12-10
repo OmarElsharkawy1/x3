@@ -14,7 +14,7 @@ Stack: React 19 + TypeScript + Vite, Firebase (Auth, Firestore, Hosting), `vite-
 npm install
 npm test           # schedule / standings / bracket logic
 npm run test:rules # security rules, against the Firestore emulator (needs Java)
-cp .env.example .env.local   # then fill it in (step 2)
+cp .env.example .env.local   # for npm run dev: set VITE_USE_EMULATORS=true, or fill in step 2's values
 npm run dev
 ```
 
@@ -23,7 +23,7 @@ npm run dev
 1. Go to <https://console.firebase.google.com> → **Add project** → name it `x3-padel`. Google Analytics: off is fine.
 2. **Build → Authentication → Get started → Sign-in method → Google → Enable**. Pick a support email. Save.
 3. **Build → Firestore Database → Create database** → choose a location close to Egypt (e.g. `europe-west1` or `me-central1`) → **Start in production mode**.
-4. **Project settings (gear) → General → Your apps → Web (`</>`)** → register app `X3 Padel` (tick **Firebase Hosting** too). Copy the config values into `.env.local`:
+4. **Project settings (gear) → General → Your apps → Web (`</>`)** → register app `X3 Padel` (tick **Firebase Hosting** too). Copy the config values into `.env.production`. It's committed, and builds use it ahead of `.env.local`. The values are public by design: they ship inside the app. To run `npm run dev` against the real project, copy them into `.env.local` too.
 
    ```
    VITE_FIREBASE_API_KEY=...
@@ -54,13 +54,18 @@ Your app is live at `https://<project-id>.web.app`.
 
 **Then make Google sign-in work in the installed iPhone app** (iPhone Safari blocks the cross-site storage sign-in needs when the sign-in helper is on another domain):
 
-1. In `.env.local`, change `VITE_FIREBASE_AUTH_DOMAIN` to `<project-id>.web.app`.
+1. In `.env.production`, change `VITE_FIREBASE_AUTH_DOMAIN` to `<project-id>.web.app`.
 2. Google Cloud console → APIs & Services → Credentials → OAuth 2.0 Client IDs → **Web client (auto created by Google Service)** → Authorized redirect URIs → add `https://<project-id>.web.app/__/auth/handler` → Save.
 3. `npm run deploy` again.
 
 ## 4. First use
 
-1. Sign in with Google → **Start a new club** (you become the owner).
+1. The app is invite-only, so clubs can't be created from it. On a brand-new project, sign in once, then make the first club by hand in the Firebase console (**Firestore → Start collection**). Your uid is under **Authentication → Users**.
+   - `clubs/<any-id>`: `name` (your club's name), `ownerUid` (your uid)
+   - `clubs/<that-id>/admins/<your uid>`: `role` = `owner`, `email`, `displayName`
+   - `users/<your uid>`: add `clubId` = `<that-id>`
+
+   Sign in again and you're the owner.
 2. **Admins** (top bar) → invite your co-organizers by their Google email. They become admins the first time they sign in.
 3. **+ New tournament** → date, start time, 8 or 10 teams, team names.
 4. On the tournament page: **Share link** for players, **Schedule image** for WhatsApp, enter games on each match card.

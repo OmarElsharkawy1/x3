@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { createClub, signInWithGoogle } from "../data/api";
+import { signInWithGoogle, signOut } from "../data/api";
 import { friendlyAuthError, useClubTournaments } from "../data/hooks";
 import { endTime, slotTime } from "../lib/schedule";
 
@@ -31,34 +31,19 @@ function SignIn({ error }: { error: string | null }) {
   );
 }
 
+/** Signed in, but not an admin of any club. The app is invite-only. */
 function NoClub() {
   const s = useSessionContext();
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
   return (
     <div className="stack" style={{ maxWidth: 520 }}>
-      <h1 style={{ fontSize: 26 }}>Welcome, {s.user?.displayName?.split(" ")[0] ?? "organizer"}</h1>
+      <h1 style={{ fontSize: 26 }}>Welcome, {s.user?.displayName?.split(" ")[0] ?? "there"}</h1>
       {s.error && <div className="banner err">{s.error}</div>}
       <div className="card stack">
-        <h2>Joining an existing club?</h2>
-        <p className="muted small">Ask the club owner to invite <b>{s.user?.email}</b> from their Admins page, then sign out and back in.</p>
+        <h2>You're not an organizer yet</h2>
+        <p>Only people the organizers invite can manage tournaments here. Ask an organizer to invite <b>{s.user?.email}</b> from their Admins page, then sign in again.</p>
+        <p className="muted small">Here for the scores? Open the tournament link you were sent. You don't need to sign in for that.</p>
+        <div><button className="btn" onClick={() => signOut()}>Sign out</button></div>
       </div>
-      <form className="card stack" onSubmit={async (e) => {
-        e.preventDefault();
-        if (!name.trim()) { setErr("Enter a club name."); return; }
-        setBusy(true); setErr(null);
-        try { s.setMembership(await createClub(s.user!, name.trim())); }
-        catch (e) { console.error(e); setErr("Couldn't create the club. Check your connection and try again."); }
-        finally { setBusy(false); }
-      }}>
-        <h2>Start a new club</h2>
-        <label className="field"><span>Club name</span>
-          <input id="clubName" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Thursday Padel" maxLength={60} />
-        </label>
-        {err && <div className="banner err">{err}</div>}
-        <button className="btn primary" disabled={busy} type="submit">Create club</button>
-      </form>
     </div>
   );
 }
