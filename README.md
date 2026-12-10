@@ -13,6 +13,7 @@ Stack: React 19 + TypeScript + Vite, Firebase (Auth, Firestore, Hosting), `vite-
 ```bash
 npm install
 npm test           # schedule / standings / bracket logic
+npm run test:rules # security rules, against the Firestore emulator (needs Java)
 cp .env.example .env.local   # then fill it in (step 2)
 npm run dev
 ```
@@ -75,6 +76,7 @@ src/
   data/api.ts          all Firestore writes (clubs, admins, invites, tournaments, scores)
   data/hooks.ts        live listeners (session, tournament, lists)
   pages/               Home (sign-in, club setup, list), NewTournament, TournamentPage, Admins
+tests/rules/           security rules tests (run the real data/api.ts against the emulator)
 firestore.rules        who can read/write what
 docs/DATA_MODEL.md     the collections used now, and how they grow into the full SRS model
 ```
