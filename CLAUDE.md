@@ -79,9 +79,11 @@ tournaments/{tid}/matches/{id}      id "A-r{round}-{k}" | "SF1" | "SF2" | "F"; s
 
 ## Status and known gaps
 
-- **Firebase isn't set up yet.** Omar is following README.md (create the project, enable Google sign-in, create Firestore, fill `.env.local`, set `.firebaserc` from `demo-x3-padel` to the real ID, `firebase deploy --only firestore`, then `npm run deploy`).
+- **Firebase is set up and live:** project `x3padel-app` on the free Spark plan, at https://x3padel-app.web.app. Firestore is the Standard edition `(default)` database in `europe-west1`, with delete protection on. Google is the only sign-in provider. `VITE_FIREBASE_AUTH_DOMAIN` is `x3padel-app.web.app`, and `https://x3padel-app.web.app/__/auth/handler` is registered on the Google OAuth web client. Omar's club is **SH-Court**.
+- **`.env.local` is not in git.** A build without it falls back to the demo config, so never run `npm run deploy` on a machine that lacks it. The values are the web app's config (`firebase apps:sdkconfig WEB` on `x3padel-app`).
+- **Traps hit during setup:** a project created with the CLI has no Authentication until someone clicks **Get started** in the console. Without it, sign-in fails with `auth/configuration-not-found`. The Google OAuth web client only exists after the Google provider is enabled, so add the redirect URI after that.
 - **Rules are tested against the emulator** (`npm run test:rules`, 31 tests): every write path in `api.ts`, including the biggest batches (10-team reset, 57 writes), plus outsiders, guests and other clubs being refused. That run found and fixed two bugs: a removed admin couldn't sign in again, and re-sending an invite failed. Add a test here whenever a rule or a write path changes.
-- **Still never run against real Firebase:** real Google sign-in (popup and the iPhone redirect) and the production deploy of rules and indexes.
+- **Verified on real Firebase:** desktop Google sign-in and club creation, and the deployed rules (guests can read tournaments; club data and writes are refused). **Not yet verified:** sign-in from the installed iPhone app (redirect flow).
 - **iPhone sign-in:** `signInWithRedirect` is used in standalone PWA mode and popups otherwise. After the first deploy, set `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.web.app` and add `https://<project-id>.web.app/__/auth/handler` to the Google OAuth client's authorized redirect URIs, then redeploy.
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.
 - **Google Fonts:** Montserrat and Inter are loaded from Google Fonts with system fallbacks.
