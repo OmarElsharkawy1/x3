@@ -20,22 +20,20 @@
   --radius: 16px;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0B1426;
-    --surface: #131F36;
-    --surface-2: #1A2842;
-    --line: #26365A;
-    --fg: #EEF1F6;
-    --muted: #9AA6BC;
-    --ga: #6FA6E6;
-    --gb: #B394E8;
-    --good: #34D399;
-    --warn: #FF8A3D;
-    --danger: #FF8A3D;
-    --qual: rgba(212, 175, 90, .14);
-    color-scheme: dark;
-  }
+:root[data-theme="dark"] {
+  --bg: #0B1426;
+  --surface: #131F36;
+  --surface-2: #1A2842;
+  --line: #26365A;
+  --fg: #EEF1F6;
+  --muted: #9AA6BC;
+  --ga: #6FA6E6;
+  --gb: #B394E8;
+  --good: #34D399;
+  --warn: #FF8A3D;
+  --danger: #FF8A3D;
+  --qual: rgba(212, 175, 90, .14);
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -126,7 +124,7 @@ input[type=text], input[type=email], input[type=date], input[type=time], input[t
 .seg button { border: 0; background: transparent; padding: 0 14px; min-height: 40px; font-weight: 600; cursor: pointer; color: var(--fg); }
 .seg button + button { border-left: 1px solid var(--line); }
 .seg button[aria-pressed="true"] { background: var(--navy); color: #fff; }
-@media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); } }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { background: var(--gold); color: var(--gold-ink); }
 
 /* Hero */
 .hero { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: end; }
@@ -147,7 +145,7 @@ input[type=text], input[type=email], input[type=date], input[type=time], input[t
   font-weight: 600; cursor: pointer; color: var(--muted); white-space: nowrap;
 }
 .tabs button[aria-selected="true"] { background: var(--navy); color: #fff; }
-@media (prefers-color-scheme: dark) { .tabs button[aria-selected="true"] { background: var(--gold); color: var(--gold-ink); } }
+:root[data-theme="dark"] .tabs button[aria-selected="true"] { background: var(--gold); color: var(--gold-ink); }
 
 /* Slots & matches */
 .slot { display: grid; gap: 10px; }

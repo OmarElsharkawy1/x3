@@ -7,6 +7,24 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="X3 Padel" />
+    <script>
+      /* Light/dark before the page paints, from the choice saved by the account menu (src/lib/theme.ts). */
+      (function () {
+        var mq = window.matchMedia("(prefers-color-scheme: dark)");
+        function apply() {
+          var dark = mq.matches;
+          try {
+            var c = localStorage.getItem("x3.theme");
+            if (c === "dark") dark = true;
+            else if (c === "light") dark = false;
+          } catch (e) {}
+          document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+        }
+        apply();
+        if (mq.addEventListener) mq.addEventListener("change", apply);
+        else if (mq.addListener) mq.addListener(apply);
+      })();
+    </script>
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
