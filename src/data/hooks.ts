@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, doc, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, doc, documentId, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMembership, type Membership } from "./api";
 import type { Match, Player, Team, Tournament } from "../lib/types";
@@ -102,6 +102,29 @@ export function useTournament(id: string | undefined): TournamentData {
     matches,
     fromCache,
   };
+}
+
+/**
+ * The players on a tournament's teams, live by ID, so a rename shows without a
+ * reload. Public: works for guests. Loading only until the first answer; after
+ * that, a newly added ID shows as "Unknown player" for a moment at most.
+ */
+export function useTeamPlayers(teams: Team[]): { players: Map<string, Player>; loading: boolean } {
+  const key = [...new Set(teams.flatMap((t) => t.playerIds ?? []))].sort().join(",");
+  const [players, setPlayers] = useState<Map<string, Player>>(new Map());
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!key) return;
+    const ids = key.split(",").slice(0, 30); // 10 seats × 2 players fit one "in" query
+    return onSnapshot(query(collection(db, "players"), where(documentId(), "in", ids)), (s) => {
+      setPlayers(new Map(s.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<Player, "id">) }])));
+      setLoaded(true);
+    }, (e) => {
+      console.error(e);
+      setLoaded(true);
+    });
+  }, [key]);
+  return { players, loading: key !== "" && !loaded };
 }
 
 export function useClubTournaments(clubId: string | undefined) {

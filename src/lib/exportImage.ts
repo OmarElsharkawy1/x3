@@ -1,5 +1,6 @@
 import { endTime, ROUNDS, slotTime } from "./schedule";
 import { bracket } from "./standings";
+import { labelFor, type TeamLabel } from "./teamPlayers";
 import type { Match, Team, Tournament } from "./types";
 
 // Fixed print palette (brand colors), independent of the app theme.
@@ -32,7 +33,7 @@ function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   ctx.closePath();
 }
 
-export async function renderScheduleImage(t: Tournament, teams: Team[], matches: Match[]): Promise<Blob> {
+export async function renderScheduleImage(t: Tournament, teams: Team[], matches: Match[], labels: Record<string, TeamLabel>): Promise<Blob> {
   try {
     await Promise.all([
       document.fonts.load(`800 64px Montserrat`),
@@ -43,7 +44,7 @@ export async function renderScheduleImage(t: Tournament, teams: Team[], matches:
   } catch { /* fall back to system fonts */ }
 
   const n = t.teamsPerGroup;
-  const name = (id: string | null) => (id ? teams.find((x) => x.id === id)?.name || `Group ${id[0]} · Team ${id.slice(1)}` : "");
+  const name = (id: string | null) => labelFor(labels, id)?.short ?? "";
   const W = 1080, P = 56;
   const c = document.createElement("canvas");
   c.width = W; c.height = 4000;

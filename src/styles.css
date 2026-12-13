@@ -164,8 +164,9 @@ input[type=text], input[type=email], input[type=date], input[type=time], input[t
 .done .status { color: var(--good); font-weight: 600; }
 .side { display: grid; grid-template-columns: 1fr 64px; gap: 8px; align-items: center; min-height: 44px; }
 .side .name { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.side .name .line { display: block; }
 .side.win .name { font-weight: 700; }
-.side.win .name::after { content: " ●"; color: var(--good); font-size: 10px; vertical-align: middle; }
+.side.win .name .line:last-child::after { content: " ●"; color: var(--good); font-size: 10px; vertical-align: middle; }
 .tbd { color: var(--muted); font-style: italic; font-weight: 400; }
 .score {
   width: 100%; min-height: 44px; text-align: center; font: 800 22px var(--display);

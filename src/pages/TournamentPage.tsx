@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { useClubPlayers, useOnline, useTournament } from "../data/hooks";
+import { useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
 import {
   addPlayer, clearScores, deleteTournament, resetTeams, saveScore, saveTeamPlayers, saveTiebreak, setFormat, updateTournament,
 } from "../data/api";
 import { endTime, restingSlot, ROUNDS, slotTime } from "../lib/schedule";
 import { bracket, groupDone, hasResult, standings } from "../lib/standings";
 import { renderScheduleImage, shareOrDownload } from "../lib/exportImage";
-import { fromTeams, toPlayerIds, type SeatPlayers } from "../lib/teamPlayers";
+import { fromTeams, labelFor, teamLabels, toPlayerIds, type SeatPlayers, type TeamLabel } from "../lib/teamPlayers";
 import type { Match, Team, TeamsPerGroup, Tournament } from "../lib/types";
 import TeamPlayersFields from "../components/TeamPlayersFields";
 
@@ -21,10 +21,13 @@ export default function TournamentPage() {
   const [tab, setTab] = useState<Tab>(() => (["matches", "standings", "teams"].includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : "matches"));
   const [toast, setToast] = useState<string | null>(null);
 
+  const teamPlayers = useTeamPlayers(data.teams);
+  const labels = useMemo(() => teamLabels(data.teams, teamPlayers.players), [data.teams, teamPlayers.players]);
+
   const t = data.tournament;
   const isAdmin = Boolean(t && s.membership && s.membership.clubId === t.clubId);
 
-  if (data.loading) return <div className="center muted">Loading tournament…</div>;
+  if (data.loading || teamPlayers.loading) return <div className="center muted">Loading tournament…</div>;
   if (data.notFound || !t) {
     return (
       <div className="center"><div className="welcome">
@@ -40,7 +43,7 @@ export default function TournamentPage() {
 
   return (
     <>
-      <Header t={t} teams={data.teams} matches={data.matches} isAdmin={isAdmin} flash={flash} />
+      <Header t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} flash={flash} />
       <div className="tabs" role="tablist">
         {(["matches", "standings", "teams"] as Tab[]).map((x) => (
           <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}>
@@ -48,9 +51,9 @@ export default function TournamentPage() {
           </button>
         ))}
       </div>
-      {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} isAdmin={isAdmin} uid={s.user?.uid ?? ""} />}
-      {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} />}
-      {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} isAdmin={isAdmin} uid={s.user?.uid ?? ""} flash={flash} />}
+      {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} />}
+      {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
+      {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} flash={flash} />}
       {!isAdmin && (
         <p className="muted small">
           Scores update live. {s.user ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}
@@ -63,12 +66,13 @@ export default function TournamentPage() {
 
 /* ---------------- helpers ---------------- */
 
-const teamName = (teams: Team[], id: string | null) =>
-  id ? teams.find((x) => x.id === id)?.name || `Group ${id[0]} · Team ${id.slice(1)}` : null;
+type Labels = Record<string, TeamLabel>;
+/** Short form ("Omar E. & Mohamed H."); full names only on match cards. */
+const teamName = (labels: Labels, id: string | null) => labelFor(labels, id)?.short ?? null;
 
 /* ---------------- header ---------------- */
 
-function Header({ t, teams, matches, isAdmin, flash }: { t: Tournament; teams: Team[]; matches: Match[]; isAdmin: boolean; flash: (m: string) => void }) {
+function Header({ t, teams, matches, labels, isAdmin, flash }: { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; flash: (m: string) => void }) {
   const [editing, setEditing] = useState(false);
   const [busyImg, setBusyImg] = useState(false);
   const played = matches.filter(hasResult).length;
@@ -85,7 +89,7 @@ function Header({ t, teams, matches, isAdmin, flash }: { t: Tournament; teams: T
   const exportImg = async () => {
     setBusyImg(true);
     try {
-      const blob = await renderScheduleImage(t, teams, matches);
+      const blob = await renderScheduleImage(t, teams, matches, labels);
       const r = await shareOrDownload(blob, `${t.name.replace(/[^\w-]+/g, "-")}-schedule.png`);
       if (r === "downloaded") flash("Image saved");
     } catch (e) { console.error(e); flash("Couldn't make the image. Try again."); }
@@ -151,7 +155,7 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
 
 /* ---------------- matches ---------------- */
 
-function MatchesTab({ t, teams, matches, isAdmin, uid }: { t: Tournament; teams: Team[]; matches: Match[]; isAdmin: boolean; uid: string }) {
+function MatchesTab({ t, teams, matches, labels, isAdmin, uid }: { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; uid: string }) {
   const n = t.teamsPerGroup;
   const b = useMemo(() => bracket(teams, matches, n), [teams, matches, n]);
   const R = ROUNDS[n].length;
@@ -165,12 +169,12 @@ function MatchesTab({ t, teams, matches, isAdmin, uid }: { t: Tournament; teams:
             <div className="slot-head">
               <span className="time">{slotTime(t.startTime, t.matchMinutes, r)}</span>
               <span className="label">Round {r + 1}</span>
-              {rest && <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(teams, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(teams, `B${rest}`)}</b></span>}
+              {rest && <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span>}
             </div>
             <div className="matches">
               {matches.filter((m) => m.stage === "group" && m.round === r).sort((x, y) => x.court - y.court).map((m) => (
                 <MatchCard key={m.id} tid={t.id} m={m} label={`Group ${m.group} · Court ${m.court}`} chip={m.group!}
-                  t1={m.team1} t2={m.team2} teams={teams} isAdmin={isAdmin} uid={uid} />
+                  t1={m.team1} t2={m.team2} labels={labels} isAdmin={isAdmin} uid={uid} />
               ))}
             </div>
           </section>
@@ -179,26 +183,26 @@ function MatchesTab({ t, teams, matches, isAdmin, uid }: { t: Tournament; teams:
       <section className="slot">
         <div className="slot-head"><span className="time">{slotTime(t.startTime, t.matchMinutes, R)}</span><span className="label">Semi-finals</span></div>
         <div className="matches">
-          {by("SF1") && <MatchCard tid={t.id} m={by("SF1")!} label={`SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`} chip="ko" t1={b.sf1[0]} t2={b.sf1[1]} ph={["1st Group A", "2nd Group B"]} teams={teams} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
-          {by("SF2") && <MatchCard tid={t.id} m={by("SF2")!} label={`SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`} chip="ko" t1={b.sf2[0]} t2={b.sf2[1]} ph={["1st Group B", "2nd Group A"]} teams={teams} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
+          {by("SF1") && <MatchCard tid={t.id} m={by("SF1")!} label={`SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`} chip="ko" t1={b.sf1[0]} t2={b.sf1[1]} ph={["1st Group A", "2nd Group B"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
+          {by("SF2") && <MatchCard tid={t.id} m={by("SF2")!} label={`SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`} chip="ko" t1={b.sf2[0]} t2={b.sf2[1]} ph={["1st Group B", "2nd Group A"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
         </div>
       </section>
       <section className="slot">
         <div className="slot-head"><span className="time">{slotTime(t.startTime, t.matchMinutes, R + 1)}</span><span className="label">Final</span></div>
         <div className="matches">
-          {by("F") && <MatchCard tid={t.id} m={by("F")!} label={`Final · Court ${t.knockoutCourts.final}`} chip="ko" t1={b.final[0]} t2={b.final[1]} ph={["Winner SF1", "Winner SF2"]} teams={teams} isAdmin={isAdmin} uid={uid} waiting="Waiting for semis" />}
+          {by("F") && <MatchCard tid={t.id} m={by("F")!} label={`Final · Court ${t.knockoutCourts.final}`} chip="ko" t1={b.final[0]} t2={b.final[1]} ph={["Winner SF1", "Winner SF2"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for semis" />}
         </div>
       </section>
       {b.champion && (
-        <div className="champ"><span className="trophy">1</span><div><small>Champions</small><b>{teamName(teams, b.champion)}</b></div></div>
+        <div className="champ"><span className="trophy">1</span><div><small>Champions</small><b>{labelFor(labels, b.champion)?.lines.join(" & ")}</b></div></div>
       )}
     </div>
   );
 }
 
-function MatchCard({ tid, m, label, chip, t1, t2, ph, teams, isAdmin, uid, waiting }: {
+function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isAdmin, uid, waiting }: {
   tid: string; m: Match; label: string; chip: string; t1: string | null; t2: string | null; ph?: [string, string];
-  teams: Team[]; isAdmin: boolean; uid: string; waiting?: string;
+  labels: Labels; isAdmin: boolean; uid: string; waiting?: string;
 }) {
   const ko = m.stage !== "group";
   const ready = Boolean(t1 && t2);
@@ -216,11 +220,14 @@ function MatchCard({ tid, m, label, chip, t1, t2, ph, teams, isAdmin, uid, waiti
     saveScore(tid, m, side, v, uid, ko ? [t1, t2] : undefined).catch(console.error);
   };
   const side = (k: 1 | 2, id: string | null, win: boolean, placeholder?: string) => {
-    const name = teamName(teams, id);
+    const team = labelFor(labels, id);
+    const name = team?.short ?? null;
     const val = k === 1 ? m.score1 : m.score2;
     return (
       <div className={`side ${win ? "win" : ""}`}>
-        <span className="name">{name ?? <span className="tbd">{placeholder ?? "To be decided"}</span>}</span>
+        <span className="name">{team
+          ? team.lines.map((line, i) => <span className="line" key={i}>{line}</span>)
+          : <span className="tbd">{placeholder ?? "To be decided"}</span>}</span>
         {isAdmin
           ? <input className="score" type="number" inputMode="numeric" min={0} max={99} id={`${m.id}-${k}`}
               aria-label={`Games for ${name ?? placeholder ?? "team"}`} value={val ?? ""} disabled={!ready}
@@ -237,8 +244,8 @@ function MatchCard({ tid, m, label, chip, t1, t2, ph, teams, isAdmin, uid, waiti
       {ko && done && m.score1 === m.score2 && ready && (
         <div className="tb">
           {isAdmin ? <>Level on games. Who won the tiebreak?
-            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 1, uid)}>{teamName(teams, t1)}</button>
-            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 2, uid)}>{teamName(teams, t2)}</button>
+            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 1, uid)}>{teamName(labels, t1)}</button>
+            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 2, uid)}>{teamName(labels, t2)}</button>
           </> : m.tiebreakWinner ? <>Won on tiebreak</> : <>Level on games, tiebreak pending</>}
         </div>
       )}
@@ -248,7 +255,7 @@ function MatchCard({ tid, m, label, chip, t1, t2, ph, teams, isAdmin, uid, waiti
 
 /* ---------------- standings ---------------- */
 
-function StandingsTab({ t, teams, matches }: { t: Tournament; teams: Team[]; matches: Match[] }) {
+function StandingsTab({ t, teams, matches, labels }: { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels }) {
   const n = t.teamsPerGroup;
   return (
     <div className="groups">
@@ -262,7 +269,7 @@ function StandingsTab({ t, teams, matches }: { t: Tournament; teams: Team[]; mat
               <tbody>
                 {rows.map((r, k) => (
                   <tr key={r.teamId} className={k < 2 ? "q" : ""}>
-                    <td className="team"><span className="pos">{k + 1}</span>{r.name || teamName(teams, r.teamId)}</td>
+                    <td className="team"><span className="pos">{k + 1}</span>{teamName(labels, r.teamId)}</td>
                     <td>{r.p}</td><td>{r.w}</td><td>{r.d}</td><td>{r.l}</td>
                     <td>{r.gf - r.ga > 0 ? "+" : ""}{r.gf - r.ga}</td><td className="pts">{r.pts}</td>
                   </tr>
@@ -282,8 +289,8 @@ function StandingsTab({ t, teams, matches }: { t: Tournament; teams: Team[]; mat
 
 /* ---------------- teams & team schedule ---------------- */
 
-function TeamsTab({ t, teams, matches, isAdmin, uid, flash }: {
-  t: Tournament; teams: Team[]; matches: Match[]; isAdmin: boolean; uid: string; flash: (m: string) => void;
+function TeamsTab({ t, teams, matches, labels, isAdmin, uid, flash }: {
+  t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; uid: string; flash: (m: string) => void;
 }) {
   const n = t.teamsPerGroup;
   const [editing, setEditing] = useState(false);
@@ -368,9 +375,9 @@ function TeamsTab({ t, teams, matches, isAdmin, uid, flash }: {
               <tr key={`g${g}`} className="grp"><td colSpan={ROUNDS[n].length + 1}><span className="dot" style={{ background: g === "A" ? "var(--ga)" : "var(--gb)" }} /> Group {g}</td></tr>,
               ...Array.from({ length: n }, (_, i) => i + 1).map((slot) => (
                 <tr key={`${g}${slot}`}>
-                  <td className="team">{teamName(teams, `${g}${slot}`)}</td>
+                  <td className="team">{teamName(labels, `${g}${slot}`)}</td>
                   {slots(g, slot).map((c, r) => c
-                    ? <td key={r}><span className="ct">Court {c.court}</span>vs {teamName(teams, c.opp)}</td>
+                    ? <td key={r}><span className="ct">Court {c.court}</span>vs {teamName(labels, c.opp)}</td>
                     : <td key={r} className="rest">Resting</td>)}
                 </tr>
               )),
