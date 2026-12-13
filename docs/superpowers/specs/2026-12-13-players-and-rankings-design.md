@@ -14,6 +14,8 @@ Today a team is one typed box ("Omar & Ali"), so nothing ties a person's results
 - **Rating:** one Elo rating per player (from the roadmap). A team's strength is the average of its two players. New players' ratings move faster at first. Ratings apply when an admin taps **Finalize night**. **Recalculate** replays finalized nights in order. Every change is logged per player and per match.
 - **Margin counts, as score share (option B).** The result of a match for a team is its share of the games: 4–3 is 0.571, 3–3 is 0.5. A strong team that scrapes a narrow win over a weak team can lose rating. Omar accepted this.
 - **Rankings are public:** a page shared by link, with rank, name, rating and matches played. Players with under 5 rated matches are marked "NEW".
+- **Rating history is public too:** tapping a player on the Rankings page shows their recent matches with the points gained or lost, so anyone can see why a rating moved.
+- **A new tournament each week.** Omar creates a new tournament for every night rather than resetting last week's page, so a finalized night can be locked.
 - **Data shape (approach 1, below):** a global `players` collection, as the roadmap planned, with a per-club name lock.
 
 ## Goals
@@ -21,11 +23,11 @@ Today a team is one typed box ("Omar & Ali"), so nothing ties a person's results
 1. An admin can fill a tournament's teams by picking two players per team, adding new players on the spot, with no duplicate names possible, even when two admins add at once.
 2. Admins can fix a player's name (typo) without losing their history or rating.
 3. Finalizing a night updates every player's rating from that night's matches, using the score-share Elo above.
-4. Anyone with the link can see the club's ranking.
+4. Anyone with the link can see the club's ranking, and each player's match-by-match rating history.
 
 ## Non-goals (for now)
 
-- Player accounts, phone sign-in, player profiles. `uid` stays `null`.
+- Player accounts, phone sign-in, and player profiles beyond the rating history (no photo, bio or stats page). `uid` stays `null`.
 - Seasons, strikes, badges, applications, payments, auto matchmaking (all still on the roadmap).
 - Merging two existing player records into one.
 - Arabic names or non-English letters.
@@ -75,6 +77,8 @@ clubs/{clubId}/playerNames/{nameKey}    the uniqueness lock; admins of the club 
 players/{playerId}/ratingEvents/{tid}_{matchId}   public read; one per player per rated match
   tid, matchId, date (the tournament date), order (position of the match within the night)
   before, after, delta
+  gamesFor, gamesAgainst   the score from this player's side, as entered
+  tiebreak        "won" | "lost" | absent (knockout decided on tiebreak)
   share           this player's team's score share (S)
   expected        expected share (E)
   k               the K used
@@ -136,16 +140,21 @@ A1  [ Omar Els|                    ]  [ Ali Hassan          ✕ ]
 - An in-page confirmation lists any matches without a score ("3 matches have no score and won't count"). It refuses (and says which) if any *scored* match has a team without exactly two players.
 - On confirm, the app reads the current ratings of the players involved and replays the night's scored matches in order (by slot, then court). It writes the new `rating`/`ratedMatches` on each player and a `ratingEvents` doc per player per match. Finally it sets `finalizedAt`.
 - After finalizing, the page shows "Finalized · ratings updated" and the button is gone.
-- **A finalized night can't be deleted:** the Delete button is hidden and the rules refuse it. To undo a night entered by mistake, clear its scores and recalculate. *(My call. Deleting would leave its rating changes behind with nothing to recalculate from.)*
+- **A finalized night is locked.** Its rating changes would otherwise be lost without warning.
+  - **Refused:** Reset teams, Clear all scores, switching 8 ↔ 10, and Delete. The buttons are hidden, and the rules also refuse deleting a finalized tournament.
+  - **Still allowed:** fixing a single score or tiebreak, changing a team's players, and changing the date. These mark the night stale (see Recalculate).
+- **Undo finalize** (admins, in-page confirmation) takes a night back out of the rankings: it recalculates from that night's date without it, deleting its events, and then clears `finalizedAt`. The night is then an ordinary unfinalized night again, which can be edited, reset or deleted. This is the way to remove a night entered by mistake. *(My call.)*
+- **A knockout left level with no tiebreak winner picked** counts as a match without a score: the confirmation lists it with the unscored ones. *(My call.)*
 - **Order between nights matters.** Finalizing a night that's dated *before* an already-finalized night triggers a recalculation from that date (see Recalculate) instead of a plain apply.
 
 ### Recalculate
 
 - **When needed:** any of these on a finalized night sets `ratingsStale: true` on that tournament:
   - editing a score, a tiebreak or a team's players
-  - Clear all scores, Reset teams, or switching 8 ↔ 10
-  - changing the night's **date**, which changes the replay order *(my call)* Admins then see a banner on that tournament and on the Rankings page: "Scores changed after finalizing. **Recalculate rankings**".
-- **What it does:** it takes the earliest stale or affected night. It restores each player's rating as it was before that night, from the `before` value of their earliest event on or after that date, or 1000 if they have none. It then replays every finalized night from that date onward in order (date, then `finalizedAt`, then match order), rewriting events and ratings and clearing `ratingsStale`. Events of the replayed nights that the replay no longer produces must be deleted, for example a match whose score was cleared. *(My call. Otherwise stale events keep showing in a player's history.)*
+  - changing the night's **date**, which changes the replay order. The recalculation then starts from the earlier of the old and new dates. *(My call.)*
+
+  Admins then see a banner on that tournament and on the Rankings page: "Scores changed after finalizing. **Recalculate rankings**".
+- **What it does:** it takes the earliest stale or affected night. It restores each player's rating as it was before that night, from the `before` value of their earliest event on or after that date, or 1000 if they have none. `ratedMatches` is restored the same way, by counting the player's events before that date. It then replays every finalized night from that date onward in order (date, then `finalizedAt`, then match order), rewriting events and ratings and clearing `ratingsStale`. Events of the replayed nights that the replay no longer produces must be deleted, for example a match whose score was cleared. *(My call. Otherwise stale events keep showing in a player's history.)*
 - **Splitting the work:** writes go in batches of at most 450 operations, and the rules' lookups per batch stay within the limit. If it's interrupted, running it again must produce the same result. Event IDs are deterministic, so the work is idempotent.
 
 ### Rankings page (public), `/r/:clubId`
@@ -161,6 +170,24 @@ RANKINGS · SH-Court
 - "NEW" when `ratedMatches` < 5.
 - A **Share link** button (same pattern as tournaments). It's linked from the home dashboard and from each tournament page.
 - A query on `players` by `clubId`, ordered by `rating` desc. This needs a composite index.
+- **The club's name in the header** comes from `clubs/{clubId}`, which only the club's admins can read today. The club document becomes **public to read**: it holds only the name, `ownerUid` (an opaque ID, no email) and `createdAt`. The admin list and invites stay private. *(My call.)*
+- Tapping a player opens their rating history.
+
+### Rating history (public), `/r/:clubId/p/:playerId`
+
+```
+Omar Elsharkawy · 1084 · 23 matches
+
+13 Dec  with Ali H.     v Mohamed A. & Karim S.   4–3   +0.8
+13 Dec  with Ali H.     v Tarek F. & Amr N.       2–4   −6.1
+06 Dec  with Hassan M.  v Ziad K. & Omar S.       5–1  +11.0
+```
+
+- The player's events, newest first (by `date`, then `order`), 20 at a time with **Show more**.
+- Each row shows the date, partner, opponents, the score (with "TB" when decided on tiebreak) and the change, green for a gain and red for a loss.
+- Names come from the club's player list, which the page already has from the Rankings query. A player from outside that list shows as "Unknown player".
+- A short note at the top explains the rule in one sentence: "Points depend on your share of the games compared with what the ratings expected, so a narrow win over a weaker team can lose points."
+- Reads: one page of 20 events per visit, which is small.
 
 ## Rating math (score-share Elo)
 
@@ -177,6 +204,7 @@ All constants live in one module (`src/lib/rating.ts`) with unit tests.
 
 ## Rules (firestore.rules) and tests
 
+- **`clubs/{clubId}`:** read becomes public (see Rankings page). Everything else about clubs is unchanged.
 - **`players`:**
   - Public read.
   - Create: only by an admin of `clubId`, and only if the lock `clubs/{clubId}/playerNames/{nameKey}` exists after the batch and points to this player.
@@ -196,7 +224,8 @@ All constants live in one module (`src/lib/rating.ts`) with unit tests.
   - Keys that differ only in case or punctuation collide.
   - Rename to a taken name fails.
   - Outsiders and guests can't add, rename or delete players, or write ratings.
-  - Guests can read players, rankings and events.
+  - Guests can read players, rankings, events and the club's name, but still not its admins or invites.
+  - A finalized tournament can't be deleted; an unfinalized one still can.
   - The finalize batch and the recalculate batches pass the rules.
   - Unit tests for `rating.ts`: the expected value, score share, the tiebreak rule, K switching, and a replay that matches a hand-calculated example.
 
@@ -205,7 +234,7 @@ All constants live in one module (`src/lib/rating.ts`) with unit tests.
 One design, built in **two phases**, each shippable on its own:
 
 1. **Players:** the data, rules and tests, the picker, the Players page, and the team display changes. After this, teams are made of real players, but nothing is rated yet.
-2. **Rankings:** `rating.ts`, Finalize night, ratingsStale and Recalculate, and the Rankings page.
+2. **Rankings:** `rating.ts`, Finalize night with the lock and Undo finalize, ratingsStale and Recalculate, the Rankings page and the rating history.
 
 Nights played after phase 1 and before phase 2 can be finalized once phase 2 ships. Finalizing in date order rates them correctly.
 
@@ -216,3 +245,5 @@ Nights played after phase 1 and before phase 2 can be finalized once phase 2 shi
 - How the tournament page loads players (a one-time `in` query versus a live listener), as long as a rename shows up without a reload on the admin's own screen.
 - Whether Delete on the Players page checks unfinalized teams or uses the simplified rule (see Players page).
 - Index definitions (`firestore.indexes.json`) for the new queries.
+- How Finalize resumes if it's split into several batches and interrupted part-way.
+- Add player, Finalize, Undo finalize and Recalculate need a connection (they read before writing); the builder decides how to say so when offline.
