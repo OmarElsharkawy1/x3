@@ -26,6 +26,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Firestore,
 } from "firebase/firestore";
 import type { Match, Tournament } from "../../src/lib/types";
@@ -447,5 +448,155 @@ describe("tournaments", () => {
     const eve = as(EVE);
     await assertFails(setDoc(doc(eve, "tournaments", tid, "matches", "X"), { score1: 1 }));
     await assertFails(deleteDoc(doc(eve, "tournaments", tid, "teams", "A1")));
+  });
+});
+
+describe("players", () => {
+  /** A hand-made player + lock batch, as a buggy or hostile client might write it. */
+  function playerBatch(db: Firestore, clubId: string, key: string, data: Record<string, unknown> = {}, withLock = true) {
+    const b = writeBatch(db);
+    const ref = doc(collection(db, "players"));
+    if (withLock) b.set(doc(db, "clubs", clubId, "playerNames", key), { playerId: ref.id });
+    b.set(ref, { name: "Ali Hassan", nameKey: key, clubId, rating: 1000, ratedMatches: 0, uid: null, createdBy: "omar", ...data });
+    return b;
+  }
+
+  it("an admin adds a player: the player and the name lock are saved", async () => {
+    const clubId = await startClub(OMAR);
+    const p = await assertSucceeds(api.addPlayer(clubId, OMAR.uid, "  omar   elsharkawy "));
+    expect(p).toMatchObject({ name: "Omar Elsharkawy", nameKey: "omarelsharkawy", clubId, rating: 1000, ratedMatches: 0, uid: null });
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Omar Elsharkawy", nameKey: "omarelsharkawy", createdBy: "omar" });
+    expect(await peek(`clubs/${clubId}/playerNames/omarelsharkawy`)).toEqual({ playerId: p.id });
+  });
+
+  it("the same name can't be added twice, even written differently", async () => {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawy");
+    as(SARA);
+    await expect(api.addPlayer(clubId, SARA.uid, "omar el-sharkawy")).rejects.toMatchObject({ playerId: p.id });
+    expect(await count("players")).toBe(1);
+  });
+
+  it("the database itself refuses a second player with a taken name", async () => {
+    // Two admins adding at the same moment: both passed the app's check.
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    await assertFails(playerBatch(db, clubId, "alihassan").commit());
+    expect(await count("players")).toBe(1);
+  });
+
+  it("a new player's key must match its name, start at 1000, and hold its lock", async () => {
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    await assertFails(playerBatch(db, clubId, "someoneelse").commit());
+    await assertFails(playerBatch(db, clubId, "alihassan", { rating: 1500 }).commit());
+    await assertFails(playerBatch(db, clubId, "alihassan", {}, false).commit());
+    await assertSucceeds(playerBatch(db, clubId, "alihassan").commit());
+  });
+
+  it("an admin renames a player; the old name is freed and the new one locked", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawi");
+    const r = await assertSucceeds(api.renamePlayer(p, "Omar Elsharkawy"));
+    expect(r).toMatchObject({ id: p.id, name: "Omar Elsharkawy", nameKey: "omarelsharkawy" });
+    expect(await peek(`clubs/${clubId}/playerNames/omarelsharkawi`)).toBeUndefined();
+    expect(await peek(`clubs/${clubId}/playerNames/omarelsharkawy`)).toEqual({ playerId: p.id });
+    await assertSucceeds(api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawi"));
+  });
+
+  it("renaming to a taken name fails and changes nothing", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const ali = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hasan");
+    await expect(api.renamePlayer(p, "ali hassan")).rejects.toMatchObject({ playerId: ali.id });
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ali Hasan", nameKey: "alihasan" });
+    expect(await peek(`clubs/${clubId}/playerNames/alihasan`)).toEqual({ playerId: p.id });
+  });
+
+  it("changing only capitals keeps the lock", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ronald Mcdonald");
+    await assertSucceeds(api.renamePlayer(p, "ronald mcDonald"));
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ronald McDonald", nameKey: "ronaldmcdonald" });
+    expect(await peek(`clubs/${clubId}/playerNames/ronaldmcdonald`)).toEqual({ playerId: p.id });
+  });
+
+  it("a name lock can't be removed while its player still holds it", async () => {
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    await assertFails(deleteDoc(doc(db, "clubs", clubId, "playerNames", "alihassan")));
+  });
+
+  it("an admin deletes a player who never played and isn't on a team", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    await assertSucceeds(api.deletePlayer(p));
+    expect(await peek(`players/${p.id}`)).toBeUndefined();
+    expect(await peek(`clubs/${clubId}/playerNames/alihassan`)).toBeUndefined();
+    await assertSucceeds(api.addPlayer(clubId, OMAR.uid, "Ali Hassan"));
+  });
+
+  it("a player on a team can't be deleted", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "tournaments", tid, "teams", "A1"), { playerIds: [p.id] });
+    });
+    as(OMAR);
+    await expect(api.deletePlayer(p)).rejects.toMatchObject({ tournamentName: "Thursday night", date: "2026-12-10" });
+    expect(await peek(`players/${p.id}`)).toBeDefined();
+  });
+
+  it("a player with rated matches can't be deleted", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "players", p.id), { ratedMatches: 3 });
+    });
+    as(OMAR);
+    await assertFails(api.deletePlayer({ ...p, ratedMatches: 3 }));
+    expect(await peek(`players/${p.id}`)).toBeDefined();
+  });
+
+  it("guests can read players, but not the club's name locks", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const guest = asGuest();
+    const list = await assertSucceeds(getDocs(query(collection(guest, "players"), where("clubId", "==", clubId))));
+    expect(list.size).toBe(1);
+    await assertFails(getDoc(doc(guest, "clubs", clubId, "playerNames", "alihassan")));
+  });
+
+  it("outsiders and other clubs' admins can't add, rename or delete players", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    await startClub(SARA);
+    for (const who of [EVE, SARA]) {
+      as(who);
+      await assertFails(api.addPlayer(clubId, who.uid, "Eve Adams"));
+      await assertFails(api.renamePlayer(p, "Ali Hassan Two"));
+      await assertFails(api.deletePlayer(p));
+    }
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ali Hassan" });
+  });
+
+  it("a player can't move to another club", async () => {
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    await assertFails(updateDoc(doc(db, "players", p.id), { clubId: "club-sara" }));
   });
 });

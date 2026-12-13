@@ -1,13 +1,20 @@
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
+  limit,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
+  type DocumentReference,
 } from "firebase/firestore";
 import {
   GoogleAuthProvider,
@@ -18,7 +25,8 @@ import {
 } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { buildMatches, GROUPS } from "../lib/schedule";
-import type { Match, Team, TeamsPerGroup, Tournament } from "../lib/types";
+import { checkName, nameKey, tidyName } from "../lib/names";
+import type { Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
 
 /* ---------------- Auth ---------------- */
 
@@ -109,6 +117,101 @@ export async function inviteAdmin(clubId: string, email: string, invitedBy: stri
 
 export const cancelInvite = (email: string) => deleteDoc(doc(db, "invites", email));
 export const removeAdmin = (clubId: string, uid: string) => deleteDoc(doc(db, "clubs", clubId, "admins", uid));
+
+/* ---------------- Players ---------------- */
+
+/** The name belongs to another player in the club. */
+export class NameTakenError extends Error {
+  constructor(public playerId: string) {
+    super("That name is taken.");
+    this.name = "NameTakenError";
+  }
+}
+
+/** The player is still on a team, so deleting them would leave a hole in it. */
+export class PlayerOnTeamError extends Error {
+  constructor(public tournamentName: string, public date: string) {
+    super("That player is on a team.");
+    this.name = "PlayerOnTeamError";
+  }
+}
+
+const nameLock = (clubId: string, key: string) => doc(db, "clubs", clubId, "playerNames", key);
+
+/** Valid, tidied name, or throws the message to show. */
+function validName(raw: string): string {
+  const problem = checkName(raw);
+  if (problem) throw new Error(problem);
+  return tidyName(raw);
+}
+
+/** Throws NameTakenError if the lock exists on the server. */
+async function ensureFree(lock: DocumentReference) {
+  const s = await getDocFromServer(lock);
+  if (s.exists()) throw new NameTakenError(s.data().playerId);
+}
+
+/**
+ * Commits a batch that creates a name lock. If someone took the name since
+ * ensureFree() looked, the rules refuse the batch: report that as NameTakenError.
+ */
+async function commitWithLock(batch: ReturnType<typeof writeBatch>, lock: DocumentReference) {
+  try {
+    await batch.commit();
+  } catch (e: any) {
+    if (e?.code === "permission-denied") await ensureFree(lock);
+    throw e;
+  }
+}
+
+/** Adds a player to the club. Needs a connection: it checks the name on the server. */
+export async function addPlayer(clubId: string, uid: string, rawName: string): Promise<Player> {
+  const name = validName(rawName);
+  const key = nameKey(name);
+  const lock = nameLock(clubId, key);
+  await ensureFree(lock);
+  const ref = doc(collection(db, "players"));
+  const player: Omit<Player, "id"> = { name, nameKey: key, clubId, rating: 1000, ratedMatches: 0, uid: null, createdBy: uid };
+  const batch = writeBatch(db);
+  batch.set(lock, { playerId: ref.id });
+  batch.set(ref, { ...player, createdAt: serverTimestamp() });
+  await commitWithLock(batch, lock);
+  return { id: ref.id, ...player };
+}
+
+/** Renames a player, keeping their ID, history and rating. Frees the old name. */
+export async function renamePlayer(p: Player, rawName: string): Promise<Player> {
+  const name = validName(rawName);
+  const key = nameKey(name);
+  const ref = doc(db, "players", p.id);
+  if (key === p.nameKey) {
+    await updateDoc(ref, { name });
+    return { ...p, name };
+  }
+  const lock = nameLock(p.clubId, key);
+  await ensureFree(lock);
+  const batch = writeBatch(db);
+  batch.delete(nameLock(p.clubId, p.nameKey));
+  batch.set(lock, { playerId: p.id });
+  batch.update(ref, { name, nameKey: key });
+  await commitWithLock(batch, lock);
+  return { ...p, name, nameKey: key };
+}
+
+/** Deletes a player who isn't on any team. The rules also require 0 rated matches. */
+export async function deletePlayer(p: Player): Promise<void> {
+  const onTeam = await getDocsFromServer(
+    query(collectionGroup(db, "teams"), where("playerIds", "array-contains", p.id), limit(1)),
+  );
+  if (!onTeam.empty) {
+    const t = await getDoc(onTeam.docs[0].ref.parent.parent!);
+    throw new PlayerOnTeamError(t.data()?.name ?? "a tournament", t.data()?.date ?? "");
+  }
+  const batch = writeBatch(db);
+  batch.delete(nameLock(p.clubId, p.nameKey));
+  batch.delete(doc(db, "players", p.id));
+  await batch.commit();
+}
 
 /* ---------------- Tournaments ---------------- */
 

@@ -13,6 +13,16 @@ clubs/{clubId}                      admins of the club
 invites/{email}                     the invited person + club admins
   clubId, role: "admin", email, invitedBy, createdAt
 
+players/{playerId}                  read: anyone · write: admins of the player's club
+  name ("Omar Elsharkawy", tidied), nameKey ("omarelsharkawy": lower-case, a–z and 0–9 only)
+  clubId (home club), rating (starts at 1000), ratedMatches, uid (null until accounts exist)
+  createdBy, createdAt
+
+clubs/{clubId}/playerNames/{nameKey}   admins of the club · the name's uniqueness lock
+  playerId
+  · created in the same batch as the player (or a rename); the rules refuse a second lock
+    with the same key, and only free a lock when its player is renamed or deleted
+
 tournaments/{tid}                   read: anyone with the link · write: club admins
   clubId, name, date (YYYY-MM-DD), startTime ("21:00"), matchMinutes (20), courts (4)
   teamsPerGroup: 4 | 5
@@ -20,8 +30,9 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
   status: "active" | "completed", createdBy, createdAt, updatedAt
 
   tournaments/{tid}/teams/{A1..A5, B1..B5}
-    group, slot, name, playerIds? (future)
+    group, slot, name, playerIds ([id, id] | [id] | [])
     · all 10 seats always exist; slot 5 is ignored in the 8-team format
+    · new teams are players (name ""); old ones have a typed name and no playerIds, and show it
 
   tournaments/{tid}/matches/{id}
     id: "A-r{round}-{k}" | "B-r{round}-{k}" | "SF1" | "SF2" | "F"
@@ -38,7 +49,7 @@ Standings and the bracket are **calculated in the app** from the matches, never 
 
 | Planned | Added as |
 |---|---|
-| Global players with one rating | `players/{playerId}` (uid nullable for pre-created players) + `players/{id}/ratingEvents/{matchId}`; teams get `playerIds` |
+| Ratings (phase 2) | `players/{id}/ratingEvents/{tid}_{matchId}`; tournaments get `finalizedAt`, `ratingsStale` |
 | Club membership, strikes, suspensions | `clubs/{cid}/members/{playerId}` + `/strikes` (per club) |
 | Seasons | `clubs/{cid}/seasons/{sid}` + `/results/{playerId}`; members get `seasonStartRating` |
 | Applications, payments | `tournaments/{tid}/applications`, `tournaments/{tid}/payments` |

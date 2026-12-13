@@ -11,6 +11,17 @@ service cloud.firestore {
     function tournamentClub(tid) {
       return get(/databases/$(database)/documents/tournaments/$(tid)).data.clubId;
     }
+    // A player's name is unique within a club: its lock is clubs/{clubId}/playerNames/{nameKey}.
+    function nameLockedBy(clubId, key, playerId) {
+      return getAfter(/databases/$(database)/documents/clubs/$(clubId)/playerNames/$(key)).data.playerId == playerId;
+    }
+    // English letters only, and the key is the name in lower case without spaces or punctuation
+    // (the same rule as nameKey() in src/lib/names.ts).
+    function validName(d) {
+      return d.name is string && d.name.size() >= 2 && d.name.size() <= 40
+        && d.name.matches("^[A-Za-z .'-]+$")
+        && d.nameKey == d.name.lower().replace("[^a-z0-9]", "") && d.nameKey.size() > 0;
+    }
 
     // Each person can read and write only their own user record.
     match /users/{uid} {
@@ -45,6 +56,19 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid
         );
       }
+
+      // Name locks: one per player name in this club. Creating an existing lock
+      // counts as an update, which nobody may do, so a name can't be taken twice.
+      match /playerNames/{nameKey} {
+        allow read: if isAdmin(clubId);
+        allow create: if isAdmin(clubId)
+          && getAfter(/databases/$(database)/documents/players/$(request.resource.data.playerId)).data.nameKey == nameKey
+          && getAfter(/databases/$(database)/documents/players/$(request.resource.data.playerId)).data.clubId == clubId;
+        // Freed only by renaming or deleting its player in the same batch.
+        allow delete: if isAdmin(clubId) && (
+          !existsAfter(/databases/$(database)/documents/players/$(resource.data.playerId))
+          || getAfter(/databases/$(database)/documents/players/$(resource.data.playerId)).data.nameKey != nameKey);
+      }
     }
 
     // Pending admin invites, keyed by lower-case email.
@@ -58,6 +82,25 @@ service cloud.firestore {
                     && request.resource.data.clubId == resource.data.clubId
                     && request.resource.data.role == "admin";
       allow delete: if signedIn() && (myEmail() == email || isAdmin(resource.data.clubId));
+    }
+
+    // One global player list (the roadmap's shape). Public: rankings are shared by link.
+    match /players/{playerId} {
+      allow read: if true;
+      allow create: if isAdmin(request.resource.data.clubId) && validName(request.resource.data)
+        && request.resource.data.rating == 1000 && request.resource.data.ratedMatches == 0
+        && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid
+        && nameLockedBy(request.resource.data.clubId, request.resource.data.nameKey, playerId);
+      allow update: if isAdmin(resource.data.clubId)
+        && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
+        && (request.resource.data.nameKey == resource.data.nameKey
+            || nameLockedBy(resource.data.clubId, request.resource.data.nameKey, playerId));
+      allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0;
+    }
+
+    // "Which teams is this player on?" (Players page, before deleting). Teams are public anyway.
+    match /{path=**}/teams/{teamId} {
+      allow read: if true;
     }
 
     match /tournaments/{tid} {
