@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
@@ -155,44 +155,76 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
 
 /* ---------------- matches ---------------- */
 
+/** Which Matches-tab sections are collapsed, remembered per tournament on this device. */
+function useCollapsed(tid: string) {
+  const key = `x3.collapsed.${tid}`;
+  const [closed, setClosed] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(key) ?? "[]")); } catch { return new Set(); }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify([...closed])); } catch { /* private mode: just don't remember */ }
+  }, [key, closed]);
+  const toggle = (id: string) => setClosed((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  return [closed, toggle] as const;
+}
+
+/** A time slot on the Matches tab; its header collapses and expands it. */
+function Slot({ id, time, label, rest, ms, closed, onToggle, children }: {
+  id: string; time: string; label: string; rest?: ReactNode; ms: Match[]; closed: boolean; onToggle: () => void; children: ReactNode;
+}) {
+  return (
+    <section className="slot">
+      <button type="button" className="slot-head" aria-expanded={!closed} aria-controls={`slot-${id}`} onClick={onToggle}>
+        <span className="slot-text">
+          <span className="time">{time}</span>
+          <span className="label">{label}</span>
+          {closed && <span className="progress">{ms.filter(hasResult).length} of {ms.length} played</span>}
+          {rest}
+        </span>
+        <svg className="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+      </button>
+      {!closed && <div className="matches" id={`slot-${id}`}>{children}</div>}
+    </section>
+  );
+}
+
 function MatchesTab({ t, teams, matches, labels, isAdmin, uid }: { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; uid: string }) {
   const n = t.teamsPerGroup;
   const b = useMemo(() => bracket(teams, matches, n), [teams, matches, n]);
+  const [closed, toggle] = useCollapsed(t.id);
   const R = ROUNDS[n].length;
   const by = (id: string) => matches.find((m) => m.id === id);
+  const kos = (...ids: string[]) => ids.map(by).filter((m): m is Match => Boolean(m));
   return (
     <div className="stack" style={{ gap: 22 }}>
       {ROUNDS[n].map((_, r) => {
         const rest = restingSlot(n, r);
+        const ms = matches.filter((m) => m.stage === "group" && m.round === r).sort((x, y) => x.court - y.court);
         return (
-          <section key={r} className="slot">
-            <div className="slot-head">
-              <span className="time">{slotTime(t.startTime, t.matchMinutes, r)}</span>
-              <span className="label">Round {r + 1}</span>
-              {rest && <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span>}
-            </div>
-            <div className="matches">
-              {matches.filter((m) => m.stage === "group" && m.round === r).sort((x, y) => x.court - y.court).map((m) => (
-                <MatchCard key={m.id} tid={t.id} m={m} label={`Group ${m.group} · Court ${m.court}`} chip={m.group!}
-                  t1={m.team1} t2={m.team2} labels={labels} isAdmin={isAdmin} uid={uid} />
-              ))}
-            </div>
-          </section>
+          <Slot key={r} id={`r${r}`} time={slotTime(t.startTime, t.matchMinutes, r)} label={`Round ${r + 1}`} ms={ms}
+            closed={closed.has(`r${r}`)} onToggle={() => toggle(`r${r}`)}
+            rest={rest ? <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span> : undefined}>
+            {ms.map((m) => (
+              <MatchCard key={m.id} tid={t.id} m={m} label={`Group ${m.group} · Court ${m.court}`} chip={m.group!}
+                t1={m.team1} t2={m.team2} labels={labels} isAdmin={isAdmin} uid={uid} />
+            ))}
+          </Slot>
         );
       })}
-      <section className="slot">
-        <div className="slot-head"><span className="time">{slotTime(t.startTime, t.matchMinutes, R)}</span><span className="label">Semi-finals</span></div>
-        <div className="matches">
+      <Slot id="sf" time={slotTime(t.startTime, t.matchMinutes, R)} label="Semi-finals" ms={kos("SF1", "SF2")}
+        closed={closed.has("sf")} onToggle={() => toggle("sf")}>
           {by("SF1") && <MatchCard tid={t.id} m={by("SF1")!} label={`SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`} chip="ko" t1={b.sf1[0]} t2={b.sf1[1]} ph={["1st Group A", "2nd Group B"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
           {by("SF2") && <MatchCard tid={t.id} m={by("SF2")!} label={`SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`} chip="ko" t1={b.sf2[0]} t2={b.sf2[1]} ph={["1st Group B", "2nd Group A"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
-        </div>
-      </section>
-      <section className="slot">
-        <div className="slot-head"><span className="time">{slotTime(t.startTime, t.matchMinutes, R + 1)}</span><span className="label">Final</span></div>
-        <div className="matches">
+      </Slot>
+      <Slot id="f" time={slotTime(t.startTime, t.matchMinutes, R + 1)} label="Final" ms={kos("F")}
+        closed={closed.has("f")} onToggle={() => toggle("f")}>
           {by("F") && <MatchCard tid={t.id} m={by("F")!} label={`Final · Court ${t.knockoutCourts.final}`} chip="ko" t1={b.final[0]} t2={b.final[1]} ph={["Winner SF1", "Winner SF2"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for semis" />}
-        </div>
-      </section>
+      </Slot>
       {b.champion && (
         <div className="champ"><span className="trophy">1</span><div><small>Champions</small><b>{labelFor(labels, b.champion)?.lines.join(" & ")}</b></div></div>
       )}
