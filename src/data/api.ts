@@ -4,6 +4,8 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  disableNetwork,
+  enableNetwork,
   getDocFromServer,
   getDocs,
   getDocsFromServer,
@@ -26,6 +28,7 @@ import {
 import { auth, db } from "../firebase";
 import { buildMatches, GROUPS } from "../lib/schedule";
 import { checkName, nameKey, tidyName } from "../lib/names";
+import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
 
 /* ---------------- Auth ---------------- */
@@ -146,8 +149,24 @@ function validName(raw: string): string {
 }
 
 /** Throws NameTakenError if the lock exists on the server. */
+/**
+ * A read that must come from the server, with a time limit. If the server doesn't
+ * answer, the connection has probably stalled for good (Firestore keeps waiting on
+ * it), so restart it: the next try then opens a fresh one.
+ */
+async function fromServer<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await withTimeout(read);
+  } catch (e) {
+    if (e instanceof ServerTimeoutError) {
+      await withTimeout(disableNetwork(db).then(() => enableNetwork(db)), 5_000).catch(() => {});
+    }
+    throw e;
+  }
+}
+
 async function ensureFree(lock: DocumentReference) {
-  const s = await getDocFromServer(lock);
+  const s = await fromServer(getDocFromServer(lock));
   if (s.exists()) throw new NameTakenError(s.data().playerId);
 }
 
@@ -200,9 +219,9 @@ export async function renamePlayer(p: Player, rawName: string): Promise<Player> 
 
 /** Deletes a player who isn't on any team. The rules also require 0 rated matches. */
 export async function deletePlayer(p: Player): Promise<void> {
-  const onTeam = await getDocsFromServer(
+  const onTeam = await fromServer(getDocsFromServer(
     query(collectionGroup(db, "teams"), where("playerIds", "array-contains", p.id), limit(1)),
-  );
+  ));
   if (!onTeam.empty) {
     const t = await getDoc(onTeam.docs[0].ref.parent.parent!);
     throw new PlayerOnTeamError(t.data()?.name ?? "a tournament", t.data()?.date ?? "");

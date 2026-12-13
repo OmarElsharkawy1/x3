@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NameTakenError } from "../data/api";
 import { enterPick, pickerOptions } from "../lib/names";
+import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
 
 /**
@@ -50,7 +51,7 @@ export default function PlayerPicker({ inputId, label, value, players, taken, on
       pick((await onAdd(name)).id);
     } catch (e) {
       if (e instanceof NameTakenError) setTakenName({ id: e.playerId, name });
-      else { console.error(e); setErr("Couldn't add the player. Check your connection and try again."); }
+      else { console.error(e); setErr(e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't add the player. Check your connection and try again."); }
     } finally {
       setBusy(false);
     }

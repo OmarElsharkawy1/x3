@@ -4,6 +4,7 @@ import { useSessionContext } from "../session";
 import { useClubPlayers, useOnline } from "../data/hooks";
 import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
 import { checkName, nameKey, pickerOptions, tidyName } from "../lib/names";
+import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -43,7 +44,7 @@ export default function Players() {
       setAddMsg({ kind: "ok", text: `Added ${p.name}` });
     } catch (e) {
       if (e instanceof NameTakenError) setAddMsg({ kind: "err", text: `${nameOf(e.playerId, tidyName(newName))} is already a player.` });
-      else { console.error(e); setAddMsg({ kind: "err", text: "Couldn't add the player. Check your connection and try again." }); }
+      else { console.error(e); setAddMsg({ kind: "err", text: e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't add the player. Check your connection and try again." }); }
     } finally {
       setAdding(false);
     }
@@ -58,7 +59,7 @@ export default function Players() {
       setRenaming(null); setRowMsg(null);
     } catch (e) {
       if (e instanceof NameTakenError) setRowMsg({ id: p.id, text: `${nameOf(e.playerId, tidyName(renaming.text))} already has that name.` });
-      else { console.error(e); setRowMsg({ id: p.id, text: "Couldn't rename. Check your connection and try again." }); }
+      else { console.error(e); setRowMsg({ id: p.id, text: e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't rename. Check your connection and try again." }); }
     }
   };
 
@@ -71,7 +72,7 @@ export default function Players() {
       if (e instanceof PlayerOnTeamError) {
         const when = e.date ? ` (${shortDate(e.date)})` : "";
         setRowMsg({ id: p.id, text: `${p.name} is on a team in ${e.tournamentName}${when}. Take them off that team first.` });
-      } else { console.error(e); setRowMsg({ id: p.id, text: "Couldn't delete. Check your connection and try again." }); }
+      } else { console.error(e); setRowMsg({ id: p.id, text: e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't delete. Check your connection and try again." }); }
     }
   };
 
