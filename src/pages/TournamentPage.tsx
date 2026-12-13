@@ -301,17 +301,25 @@ function TeamsTab({ t, teams, matches, labels, isAdmin, uid, flash }: {
   const [confirm, setConfirm] = useState<null | "format" | "clear" | "reset">(null);
   const [wantN, setWantN] = useState<TeamsPerGroup>(n);
   const anyScores = matches.some((m) => m.score1 != null || m.score2 != null);
+  const seat5Players = teams.some((x) => x.slot === 5 && (x.playerIds?.length ?? 0) > 0);
+  const losesPlayers = (k: TeamsPerGroup) => k === 4 && seat5Players;
 
   const openEdit = () => {
     setSeats(fromTeams(teams));
     setHints(Object.fromEntries(teams.filter((x) => x.name && !x.playerIds?.length).map((x) => [x.id, x.name])));
     setEditing(true);
   };
+  const switchFormat = async (k: TeamsPerGroup) => {
+    await setFormat(t, k);
+    if (k === 4) setSeats((prev) => ({ ...prev, A5: [null, null], B5: [null, null] }));
+    setConfirm(null);
+    flash(`Switched to ${k * 2} teams`);
+  };
   const pickFormat = (k: TeamsPerGroup) => {
     if (k === n) return;
     setWantN(k);
-    if (anyScores) setConfirm("format");
-    else setFormat(t, k).then(() => flash(`Switched to ${k * 2} teams`));
+    if (anyScores || losesPlayers(k)) setConfirm("format");
+    else switchFormat(k);
   };
 
   const slots = (g: "A" | "B", slot: number) =>
@@ -337,8 +345,11 @@ function TeamsTab({ t, teams, matches, labels, isAdmin, uid, flash }: {
             </div>
           </div>
           {confirm === "format" && (
-            <div className="confirm">Switch to {wantN * 2} teams? This clears all scores. Players stay.
-              <button className="btn danger sm" onClick={async () => { await setFormat(t, wantN); setConfirm(null); flash(`Switched to ${wantN * 2} teams`); }}>Switch and clear</button>
+            <div className="confirm">Switch to {wantN * 2} teams? This {[
+                anyScores && "clears all scores",
+                losesPlayers(wantN) && "takes the players off A5 and B5",
+              ].filter(Boolean).join(" and ")}{losesPlayers(wantN) ? "" : ". Players stay"}.
+              <button className="btn danger sm" onClick={() => switchFormat(wantN)}>Switch to {wantN * 2} teams</button>
               <button className="btn sm" onClick={() => setConfirm(null)}>Cancel</button>
             </div>
           )}

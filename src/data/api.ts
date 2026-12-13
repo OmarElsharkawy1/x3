@@ -273,9 +273,11 @@ export async function resetTeams(t: Tournament) {
 }
 
 /** Switching 8 ↔ 10 teams rebuilds the schedule; scores are cleared, names kept. */
+/** Rebuilds the schedule for 8 or 10 teams and clears scores. Going to 8 takes the players off A5 and B5. */
 export async function setFormat(t: Tournament, n: TeamsPerGroup) {
   const batch = writeBatch(db);
   batch.update(doc(db, "tournaments", t.id), { teamsPerGroup: n });
+  if (n === 4) for (const id of ["A5", "B5"]) batch.update(doc(db, "tournaments", t.id, "teams", id), { playerIds: [] });
   await replaceMatches(t, n, batch);
 }
 

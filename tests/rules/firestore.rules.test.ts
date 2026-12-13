@@ -432,6 +432,28 @@ describe("tournaments", () => {
     expect(await peek(`tournaments/${tid}/matches/A-r0-0`)).toMatchObject({ score1: 4 });
   });
 
+  it("switching from 10 to 8 teams takes the players off A5 and B5; switching back keeps everyone", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const [a, b, c] = [
+      await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawy"),
+      await api.addPlayer(clubId, OMAR.uid, "Ali Hassan"),
+      await api.addPlayer(clubId, OMAR.uid, "Karim Adel"),
+    ];
+    const tid = await api.createTournament(clubId, OMAR.uid, { ...newTournament(5), teamPlayers: { A1: [a.id], A5: [b.id], B5: [c.id] } });
+    await assertSucceeds(api.setFormat(await loadTournament(omar, tid), 4));
+    expect(await peek(`tournaments/${tid}/teams/A5`)).toMatchObject({ playerIds: [] });
+    expect(await peek(`tournaments/${tid}/teams/B5`)).toMatchObject({ playerIds: [] });
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ playerIds: [a.id] });
+    // Nothing hidden is left, so Ali can be deleted without a message he can't act on.
+    await assertSucceeds(api.deletePlayer(b));
+
+    await api.saveTeamPlayers(tid, { A2: [c.id] });
+    await assertSucceeds(api.setFormat(await loadTournament(omar, tid), 5));
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ playerIds: [a.id] });
+    expect(await peek(`tournaments/${tid}/teams/A2`)).toMatchObject({ playerIds: [c.id] });
+  });
+
   it("an admin deletes a tournament with all its teams and matches", async () => {
     const clubId = await startClub(OMAR);
     as(OMAR);
@@ -610,6 +632,46 @@ describe("players", () => {
       await assertFails(api.deletePlayer(p));
     }
     expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ali Hassan" });
+  });
+
+  it("the database refuses outsiders' and other clubs' own writes to players and name locks", async () => {
+    // Hand-made writes: the app's own read check never runs, so only the rules can refuse these.
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const saraClub = await startClub(SARA);
+    for (const who of [EVE, SARA]) {
+      const db = as(who);
+      await assertFails(playerBatch(db, clubId, "eveadams", { name: "Eve Adams", createdBy: who.uid }).commit());
+      await assertFails(updateDoc(doc(db, "players", p.id), { name: "Ali hassan" })); // same key: no lock involved
+      const b = writeBatch(db);
+      b.delete(doc(db, "clubs", clubId, "playerNames", "alihassan"));
+      b.set(doc(db, "clubs", clubId, "playerNames", "alihassantwo"), { playerId: p.id });
+      b.update(doc(db, "players", p.id), { name: "Ali Hassan Two", nameKey: "alihassantwo" });
+      await assertFails(b.commit());
+      await assertFails(deleteDoc(doc(db, "players", p.id)));
+    }
+    // Sara can't claim Omar's player with a lock in her own club, or add a player to it with his lock.
+    const sara = as(SARA);
+    await assertFails(setDoc(doc(sara, "clubs", saraClub, "playerNames", "alihassan"), { playerId: p.id }));
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ali Hassan", nameKey: "alihassan" });
+    expect(await peek(`clubs/${clubId}/playerNames/alihassan`)).toEqual({ playerId: p.id });
+    expect(await count("players")).toBe(1);
+  });
+
+  it("the database refuses a hand-made rename to a taken name, with or without the lock", async () => {
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    const ali = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const q = await api.addPlayer(clubId, OMAR.uid, "Ali Hasan");
+    await assertFails(updateDoc(doc(db, "players", q.id), { name: "Ali Hassan", nameKey: "alihassan" }));
+    const b = writeBatch(db);
+    b.delete(doc(db, "clubs", clubId, "playerNames", "alihasan"));
+    b.set(doc(db, "clubs", clubId, "playerNames", "alihassan"), { playerId: q.id });
+    b.update(doc(db, "players", q.id), { name: "Ali Hassan", nameKey: "alihassan" });
+    await assertFails(b.commit());
+    expect(await peek(`clubs/${clubId}/playerNames/alihassan`)).toEqual({ playerId: ali.id });
+    expect(await peek(`players/${q.id}`)).toMatchObject({ nameKey: "alihasan" });
   });
 
   it("a player can't move to another club", async () => {

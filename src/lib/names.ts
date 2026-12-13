@@ -1,9 +1,14 @@
 // Player names: English only, unique within a club by their key.
 import type { Player } from "./types";
 
-/** Trim, collapse spaces, capitalize the first letter of each word; the rest stays as typed ("McDonald"). */
+/**
+ * Trim, collapse spaces, capitalize the first letter of each word; the rest stays as typed ("McDonald").
+ * iPhone "smart punctuation" types ’ for ' and – for -: those become the plain characters.
+ */
 export function tidyName(raw: string): string {
   return raw
+    .replace(/[‘’ʼ`´]/g, "'")
+    .replace(/[‐‑‒–—]/g, "-")
     .trim()
     .split(/\s+/)
     .filter(Boolean)
@@ -97,4 +102,14 @@ export function pickerOptions(players: Player[], typed: string, limit = MAX_MATC
     .slice(0, MAX_SIMILAR);
 
   return { matches, similar, add: { name: tidyName(typed), error: checkName(typed) } };
+}
+
+/**
+ * Who Enter (the keyboard's Done) picks: the only free match, or nobody.
+ * Never while the typed text could be added as a new player: "Omar Ali" isn't "Omar Alieldin".
+ */
+export function enterPick(o: PickerOptions, taken: Map<string, string>): string | null {
+  if (o.add && !o.add.error) return null;
+  const free = o.matches.filter((p) => !taken.has(p.id));
+  return free.length === 1 ? free[0].id : null;
 }

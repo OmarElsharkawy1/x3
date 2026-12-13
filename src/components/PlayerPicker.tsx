@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NameTakenError } from "../data/api";
-import { pickerOptions } from "../lib/names";
+import { enterPick, pickerOptions } from "../lib/names";
 import type { Player } from "../lib/types";
 
 /**
@@ -40,7 +40,6 @@ export default function PlayerPicker({ inputId, label, value, players, taken, on
     onChange(id);
     setText(""); setOpen(false); setErr(null); setTakenName(null);
   };
-  const free = o.matches.filter((p) => !taken.has(p.id));
   const canAdd = Boolean(o.add && !o.add.error && online && !busy);
 
   const add = async () => {
@@ -82,7 +81,8 @@ export default function PlayerPicker({ inputId, label, value, players, taken, on
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault(); // never submit the surrounding form from here
-            if (free.length === 1) pick(free[0].id);
+            const id = enterPick(o, taken);
+            if (id) pick(id);
           } else if (e.key === "Escape") setOpen(false);
         }} />
       {showList && (

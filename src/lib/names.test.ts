@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkName, nameKey, pickerOptions, shortName, tidyName } from "./names";
+import { checkName, enterPick, nameKey, pickerOptions, shortName, tidyName } from "./names";
 import type { Player } from "./types";
 
 const P = (name: string, id = nameKey(name)): Player =>
@@ -11,6 +11,12 @@ describe("names", () => {
   it("tidies spacing and capitalizes each word, keeping the rest as typed", () => {
     expect(tidyName("  omar   elsharkawy ")).toBe("Omar Elsharkawy");
     expect(tidyName("ronald mcDonald")).toBe("Ronald McDonald");
+  });
+  it("iPhone curly apostrophes and long dashes count as plain ones", () => {
+    expect(tidyName("mo’men adel")).toBe("Mo'men Adel");
+    expect(tidyName("Omar O‘Brien")).toBe("Omar O'Brien");
+    expect(tidyName("Sara Abdel–Aziz")).toBe("Sara Abdel-Aziz");
+    expect(checkName("Mo’men Adel")).toBeNull();
   });
   it("keys ignore case, spaces and punctuation", () => {
     expect(nameKey("Omar El-Sharkawy")).toBe("omarelsharkawy");
@@ -59,5 +65,16 @@ describe("picker options", () => {
     expect(names(pickerOptions(club, "Omar Elsharkawi").similar)).toEqual(["Omar Elsharkawy"]);
     expect(names(pickerOptions(club, "Mohamed Hassan").similar)).toEqual(["Mohamed Ahmed Hassan"]);
     expect(pickerOptions(club, "Omar Els").similar).toEqual([]); // both Omars are already matches
+  });
+  it("Enter picks the only free match, but never over a new name being typed", () => {
+    const none = new Map<string, string>();
+    expect(enterPick(pickerOptions(club, "elsh"), none)).toBe("omarelsharkawy");
+    expect(enterPick(pickerOptions(club, "omar"), none)).toBeNull(); // three Omars
+    expect(enterPick(pickerOptions(club, "omar"), new Map([["omarelsayed", "A1"], ["karimomar", "B2"]]))).toBe("omarelsharkawy");
+    expect(enterPick(pickerOptions(club, "Ali Hassan"), none)).toBe("alihassan"); // the name exists
+    const more = [...club, P("Omar Alieldin")];
+    expect(enterPick(pickerOptions(more, "Omar Ali"), none)).toBeNull(); // a new full name, not Omar Alieldin
+    expect(enterPick(pickerOptions(more, "omar ali"), none)).toBeNull();
+    expect(enterPick(pickerOptions(more, "alie"), none)).toBe("omaralieldin"); // one word: can't be a new name
   });
 });

@@ -1,3 +1,4 @@
+import type { Dispatch, SetStateAction } from "react";
 import PlayerPicker from "./PlayerPicker";
 import { takenBy, type SeatPlayers } from "../lib/teamPlayers";
 import type { Player, TeamsPerGroup } from "../lib/types";
@@ -6,7 +7,7 @@ import type { Player, TeamsPerGroup } from "../lib/types";
 export default function TeamPlayersFields({ n, values, onChange, players, online, onAdd, hints }: {
   n: TeamsPerGroup;
   values: SeatPlayers;
-  onChange: (v: SeatPlayers) => void;
+  onChange: Dispatch<SetStateAction<SeatPlayers>>;
   players: Player[];
   online: boolean;
   onAdd: (name: string) => Promise<Player>;
@@ -21,11 +22,13 @@ export default function TeamPlayersFields({ n, values, onChange, players, online
           </h3>
           {Array.from({ length: n }, (_, i) => `${g}${i + 1}`).map((seat) => {
             const pair = values[seat] ?? [null, null];
-            const set = (box: 0 | 1, id: string | null) => {
-              const next: [string | null, string | null] = [...pair];
-              next[box] = id;
-              onChange({ ...values, [seat]: next });
-            };
+            // Applied to the latest seats, not this render's: an Add can finish after other picks.
+            const set = (box: 0 | 1, id: string | null) =>
+              onChange((prev) => {
+                const next: [string | null, string | null] = [...(prev[seat] ?? [null, null])];
+                next[box] = id;
+                return { ...prev, [seat]: next };
+              });
             return (
               <div key={seat} className="seat">
                 <span className="seatid">{seat}</span>
