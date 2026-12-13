@@ -8,6 +8,7 @@ import Home from "./pages/Home";
 import NewTournament from "./pages/NewTournament";
 import TournamentPage from "./pages/TournamentPage";
 import Admins from "./pages/Admins";
+import Players from "./pages/Players";
 import InstallHint from "./components/InstallHint";
 
 export default function App() {
@@ -25,7 +26,10 @@ export default function App() {
         <span className="spacer" />
         {session.user && (
           <>
-            {session.membership && <Link to="/admins" className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>}
+            {session.membership && <>
+              <Link to="/players" className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
+              <Link to="/admins" className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
+            </>}
             <button className="iconbtn" onClick={() => signOut()} title={`Signed in as ${session.user.email ?? ""}. Sign out`} aria-label="Sign out">
               {session.user.photoURL
                 ? <img className="avatar" src={session.user.photoURL} alt="" referrerPolicy="no-referrer" />
@@ -46,6 +50,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/new" element={<NewTournament />} />
           <Route path="/admins" element={<Admins />} />
+          <Route path="/players" element={<Players />} />
           <Route path="/t/:id" element={<TournamentPage />} />
           <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><Link className="btn" to="/">Go home</Link></div></div>} />
         </Routes>

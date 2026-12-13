@@ -75,7 +75,8 @@ function isSimilar(p: Player, key: string, typedWords: string[]): boolean {
     && words[0] === typedWords[0] && words[words.length - 1] === typedWords[typedWords.length - 1];
 }
 
-export function pickerOptions(players: Player[], typed: string): PickerOptions {
+/** `limit` caps the matches: 6 in the picker, Infinity on the Players page search. */
+export function pickerOptions(players: Player[], typed: string, limit = MAX_MATCHES): PickerOptions {
   const key = nameKey(typed);
   if (!key) return { matches: [], similar: [], add: null };
 
@@ -83,7 +84,7 @@ export function pickerOptions(players: Player[], typed: string): PickerOptions {
     .map((p) => ({ p, r: rank(p, key) }))
     .filter((x) => x.r >= 0)
     .sort((a, b) => a.r - b.r || a.p.name.localeCompare(b.p.name))
-    .slice(0, MAX_MATCHES)
+    .slice(0, limit)
     .map((x) => x.p);
 
   if (players.some((p) => p.nameKey === key)) return { matches, similar: [], add: null };

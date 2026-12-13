@@ -43,6 +43,11 @@ describe("picker options", () => {
     const many = Array.from({ length: 8 }, (_, i) => P(`Ahmed ${"Abcdefgh"[i]}ly`));
     expect(pickerOptions(many, "ahmed").matches).toHaveLength(6);
   });
+  it("the Players page search can list every match, in the same order", () => {
+    const many = Array.from({ length: 8 }, (_, i) => P(`Ahmed ${"Abcdefgh"[i]}ly`));
+    expect(pickerOptions(many, "ahmed", Infinity).matches).toHaveLength(8);
+    expect(names(pickerOptions(club, "omar", Infinity).matches)).toEqual(names(pickerOptions(club, "omar").matches));
+  });
   it("offers Add with the tidied name, unless the name already exists", () => {
     expect(pickerOptions(club, "omar el-sharkawy").add).toBeNull();
     expect(names(pickerOptions(club, "omar el-sharkawy").matches)).toEqual(["Omar Elsharkawy"]);

@@ -17,9 +17,15 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - **Timing:** 20-minute matches starting at 21:00 by default; start time and match length are editable.
   - **Knockouts:** SF1 (1st A v 2nd B) on **court 2**, SF2 (1st B v 2nd A) on **court 3**, Final on **court 2**. The courts are stored on the tournament as `knockoutCourts`.
 - **Scoring:** games per match, entered by admins. Win 3, draw 1. Tie-breaks in order: points, game difference, games won, head-to-head, seat order. A knockout that ends level on games needs a **tiebreak winner** picked.
+- **Players:** a club-wide list with unique English names, picked per team with suggestions; Players page for admins.
+  - Each team is two players, picked from the list as you type (`PlayerPicker`). A name that isn't on the list can be added on the spot; the database refuses a duplicate.
+  - Duplicates are judged by the name key: lower-case, only a–z and 0–9 ("Omar El-Sharkawy" = "omar elsharkawy").
+  - Match cards show full names on two lines; everywhere else shows the short form "Omar E. & Mohamed H." (full names where two short forms would clash).
+  - Old tournaments with typed team names keep showing them.
+  - Ratings, Finalize night and the Rankings page are phase 2 (see `docs/superpowers/specs/2026-12-13-players-and-rankings-design.md`), not built yet.
 - **Team management:**
-  - Edit team names. Renaming keeps scores.
-  - Reset teams clears all names and scores.
+  - Edit teams (change players). Changing players keeps scores.
+  - Reset teams clears all players and scores.
   - Switching between 8 and 10 teams rebuilds the schedule and clears scores, after confirming.
   - Clear all scores.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting").
@@ -34,7 +40,7 @@ React 19 + TypeScript + Vite 6, `vite-plugin-pwa`, Firebase JS SDK v11 (Auth wit
 
 ```bash
 npm install
-npm test            # vitest: schedule/standings/bracket logic (src/lib/logic.test.ts)
+npm test            # vitest: schedule/standings/bracket logic, names, team labels (src/lib/*.test.ts)
 npm run test:rules  # firestore.rules against the Firestore emulator (needs Java; offline demo project)
 npm run dev         # needs .env.local (see .env.example)
 npm run build       # tsc -b && vite build
@@ -45,16 +51,19 @@ npm run emulators   # auth + firestore emulators (set VITE_USE_EMULATORS=true)
 ## File map
 
 ```
-src/lib/types.ts         Tournament, Team, Match, StandingRow
+src/lib/types.ts         Tournament, Team, Match, StandingRow, Player
+src/lib/names.ts         tidyName(), nameKey(), checkName(), shortName(), pickerOptions() (suggestions, did you mean, add)
+src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, takenBy) and teamLabels() (full/short team names)
 src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
 src/lib/exportImage.ts   renderScheduleImage() canvas PNG + shareOrDownload()
-src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, tournaments, teams, matches)
-src/data/hooks.ts        live listeners: useSession, useTournament, useClubTournaments, useClubAdmins, useOnline
-src/pages/               Home (sign-in, club setup, list), NewTournament, TournamentPage (tabs), Admins
-src/components/          TeamNameFields, InstallHint
+src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches)
+src/data/hooks.ts        live listeners: useSession, useTournament, useClubTournaments, useClubAdmins, useClubPlayers, useTeamPlayers, useOnline
+src/pages/               Home (sign-in, list), NewTournament, TournamentPage (tabs), Players, Admins
+src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), InstallHint
+src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
-firestore.indexes.json   tournaments: clubId ASC + date DESC
+firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds array-contains (collection group, for deletePlayer)
 docs/DATA_MODEL.md       current schema + how it grows
 tests/rules/             rules tests: run the real src/data/api.ts against the emulator as different people
 ```
@@ -65,24 +74,27 @@ tests/rules/             rules tests: run the real src/data/api.ts against the e
 users/{uid}                         self only: displayName, email, photoUrl, clubId
 clubs/{clubId}                      name, ownerUid
 clubs/{clubId}/admins/{uid}         role owner|admin, email, displayName
+clubs/{clubId}/playerNames/{nameKey}   name lock: playerId (one per name key; makes names unique)
+players/{playerId}                  public read; name, nameKey, clubId, rating 1000, ratedMatches 0, uid null, createdBy, createdAt
 invites/{emailLowercase}            clubId, role "admin", invitedBy
 tournaments/{tid}                   public read; clubId, name, date, startTime, matchMinutes, courts,
                                     teamsPerGroup 4|5, knockoutCourts{sf1,sf2,final}, status
-tournaments/{tid}/teams/{A1..A5,B1..B5}     group, slot, name (all 10 seats always exist; slot 5 unused in 8-team)
+tournaments/{tid}/teams/{A1..A5,B1..B5}     group, slot, playerIds[0..2], name (old typed name; "" on new teams)
+                                    (all 10 seats always exist; slot 5 unused in 8-team)
 tournaments/{tid}/matches/{id}      id "A-r{round}-{k}" | "SF1" | "SF2" | "F"; stage, group, round, slot, court,
                                     team1, team2, placeholder1/2, score1, score2, tiebreakWinner
 ```
 
 - **Standings and the bracket are computed on the client**, never stored. Keep it that way in v0.1.
 - Knockout `team1` and `team2` are written when an admin saves a knockout score; until then they're derived from the standings.
-- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. Nobody can create a club (invite-only). The owner can remove admins; anyone can leave.
+- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. Nobody can create a club (invite-only). The owner can remove admins; anyone can leave. **Players** are public to read; only the club's admins add, rename or delete them. Adding or renaming must write the `playerNames/{nameKey}` lock in the same batch, and the rules refuse a lock that already exists, so the database itself refuses a duplicate name. The rules also check the name's format and that `nameKey` matches the name. A player with rated matches can't be deleted.
 
 ## Status and known gaps
 
 - **Firebase is set up and live:** project `x3padel-app` on the free Spark plan, at https://x3padel-app.web.app. Firestore is the Standard edition `(default)` database in `europe-west1`, with delete protection on. Google is the only sign-in provider. `VITE_FIREBASE_AUTH_DOMAIN` is `x3padel-app.web.app`, and `https://x3padel-app.web.app/__/auth/handler` is registered on the Google OAuth web client. Omar's club is **SH-Court**.
 - **The live web config is committed in `.env.production`.** It's public by design. Vite gives it priority over `.env.local` when building, so `npm run deploy` from any machine targets `x3padel-app`. `npm run dev` doesn't read it: use `.env.local` (emulators, or a copy of the values). Regenerate it with `firebase apps:sdkconfig WEB` on `x3padel-app`.
 - **Traps hit during setup:** a project created with the CLI has no Authentication until someone clicks **Get started** in the console. Without it, sign-in fails with `auth/configuration-not-found`. The Google OAuth web client only exists after the Google provider is enabled, so add the redirect URI after that.
-- **Rules are tested against the emulator** (`npm run test:rules`, 31 tests): every write path in `api.ts`, including the biggest batches (10-team reset, 57 writes), plus outsiders, guests and other clubs being refused. That run found and fixed two bugs: a removed admin couldn't sign in again, and re-sending an invite failed. Add a test here whenever a rule or a write path changes.
+- **Rules are tested against the emulator** (`npm run test:rules`, 46 tests): every write path in `api.ts`, including the biggest batches (10-team reset, 57 writes), plus outsiders, guests and other clubs being refused. That run found and fixed two bugs: a removed admin couldn't sign in again, and re-sending an invite failed. Add a test here whenever a rule or a write path changes.
 - **Verified on real Firebase:** desktop Google sign-in and club creation, and the deployed rules (guests can read tournaments; club data and writes are refused). **Not yet verified:** sign-in from the installed iPhone app (redirect flow).
 - **iPhone sign-in:** `signInWithRedirect` is used in standalone PWA mode and popups otherwise. After the first deploy, set `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.web.app` and add `https://<project-id>.web.app/__/auth/handler` to the Google OAuth client's authorized redirect URIs, then redeploy.
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.

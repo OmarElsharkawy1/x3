@@ -1,0 +1,150 @@
+import { useState } from "react";
+import { Navigate } from "react-router-dom";
+import { useSessionContext } from "../session";
+import { useClubPlayers, useOnline } from "../data/hooks";
+import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
+import { checkName, nameKey, pickerOptions, tidyName } from "../lib/names";
+import type { Player } from "../lib/types";
+
+const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
+/** The club's players (admins only): add, rename, delete. */
+export default function Players() {
+  const s = useSessionContext();
+  const players = useClubPlayers(s.membership?.clubId);
+  const online = useOnline();
+  const [newName, setNewName] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [addMsg, setAddMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const [q, setQ] = useState("");
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [rowMsg, setRowMsg] = useState<{ id: string; text: string } | null>(null);
+
+  if (s.loading) return <div className="center muted">Loading…</div>;
+  if (!s.user || !s.membership) return <Navigate to="/" replace />;
+  const clubId = s.membership.clubId;
+  const list = players ?? [];
+  const nameOf = (id: string, fallback: string) => list.find((p) => p.id === id)?.name ?? fallback;
+
+  // Live feedback on the name being added.
+  const typed = newName.trim();
+  const o = pickerOptions(list, newName);
+  const existing = typed && !o.add ? list.find((p) => p.nameKey === nameKey(newName)) : undefined;
+  const hint = !typed ? null : existing ? `${existing.name} is already a player.` : o.add?.error ?? null;
+  const canAdd = Boolean(o.add && !o.add.error && online && !adding);
+
+  const add = async () => {
+    if (!canAdd) return;
+    setAdding(true); setAddMsg(null);
+    try {
+      const p = await addPlayer(clubId, s.user!.uid, newName);
+      setNewName("");
+      setAddMsg({ kind: "ok", text: `Added ${p.name}` });
+    } catch (e) {
+      if (e instanceof NameTakenError) setAddMsg({ kind: "err", text: `${nameOf(e.playerId, tidyName(newName))} is already a player.` });
+      else { console.error(e); setAddMsg({ kind: "err", text: "Couldn't add the player. Check your connection and try again." }); }
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const saveRename = async (p: Player) => {
+    if (!renaming) return;
+    const problem = checkName(renaming.text);
+    if (problem) { setRowMsg({ id: p.id, text: problem }); return; }
+    try {
+      await renamePlayer(p, renaming.text);
+      setRenaming(null); setRowMsg(null);
+    } catch (e) {
+      if (e instanceof NameTakenError) setRowMsg({ id: p.id, text: `${nameOf(e.playerId, tidyName(renaming.text))} already has that name.` });
+      else { console.error(e); setRowMsg({ id: p.id, text: "Couldn't rename. Check your connection and try again." }); }
+    }
+  };
+
+  const remove = async (p: Player) => {
+    setConfirmDel(null);
+    try {
+      await deletePlayer(p);
+      setRowMsg(null);
+    } catch (e) {
+      if (e instanceof PlayerOnTeamError) {
+        const when = e.date ? ` (${shortDate(e.date)})` : "";
+        setRowMsg({ id: p.id, text: `${p.name} is on a team in ${e.tournamentName}${when}. Take them off that team first.` });
+      } else { console.error(e); setRowMsg({ id: p.id, text: "Couldn't delete. Check your connection and try again." }); }
+    }
+  };
+
+  const shown = nameKey(q) ? pickerOptions(list, q, Infinity).matches : list;
+
+  return (
+    <div className="stack" style={{ maxWidth: 620 }}>
+      <div>
+        <div className="label">{s.membership.clubName}</div>
+        <h1 style={{ fontSize: 26 }}>Players</h1>
+      </div>
+
+      <form className="card stack" onSubmit={(e) => { e.preventDefault(); add(); }}>
+        <h2>Add a player</h2>
+        <p className="muted small">English letters, first and family name. Each name can be used once in the club.</p>
+        <label className="field"><span>Full name</span>
+          <input id="newPlayer" type="text" value={newName} maxLength={60} placeholder="Omar Elsharkawy"
+            autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
+            onChange={(e) => { setNewName(e.target.value); setAddMsg(null); }} />
+        </label>
+        {hint && <div className="muted small">{hint}</div>}
+        {o.similar.length > 0 && (
+          <div className="muted small">Did you mean {o.similar.map((p) => p.name).join(", ")}?</div>
+        )}
+        {!online && <div className="muted small">Adding a player needs a connection.</div>}
+        {addMsg && <div className={`banner ${addMsg.kind === "err" ? "err" : ""}`}>{addMsg.text}</div>}
+        <div><button className="btn primary" type="submit" disabled={!canAdd}>{adding ? "Adding…" : "Add player"}</button></div>
+      </form>
+
+      <div className="card stack">
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h2>{list.length} {list.length === 1 ? "player" : "players"}</h2>
+        </div>
+        <input id="searchPlayers" type="text" aria-label="Search players" placeholder="Search players" value={q}
+          autoComplete="off" autoCorrect="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
+        {players === null && <div className="muted small">Loading players…</div>}
+        {players !== null && shown.length === 0 && (
+          <div className="muted small">{list.length ? "No player matches that search." : "No players yet. Add the first one above."}</div>
+        )}
+        <div className="list">
+          {shown.map((p) => (
+            <div key={p.id} className="prow">
+              {renaming?.id === p.id ? (
+                <form className="row" onSubmit={(e) => { e.preventDefault(); saveRename(p); }}>
+                  <input type="text" aria-label={`New name for ${p.name}`} value={renaming.text} maxLength={60} autoFocus
+                    autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
+                    style={{ flex: "1 1 200px" }}
+                    onChange={(e) => { setRenaming({ id: p.id, text: e.target.value }); setRowMsg(null); }} />
+                  <button className="btn primary" type="submit">Save</button>
+                  <button className="btn" type="button" onClick={() => { setRenaming(null); setRowMsg(null); }}>Cancel</button>
+                </form>
+              ) : (
+                <div className="row" style={{ justifyContent: "space-between" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>
+                    <div className="muted small">{Math.round(p.rating)} · {p.ratedMatches} {p.ratedMatches === 1 ? "match" : "matches"}</div>
+                  </div>
+                  <div className="row">
+                    <button className="btn ghost" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name }); setConfirmDel(null); setRowMsg(null); }}>Rename</button>
+                    {p.ratedMatches === 0 && (confirmDel !== p.id
+                      ? <button className="btn ghost" type="button" onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>Delete</button>
+                      : <span className="confirm">Delete {p.name}?
+                          <button className="btn danger" type="button" onClick={() => remove(p)}>Delete</button>
+                          <button className="btn" type="button" onClick={() => setConfirmDel(null)}>Keep</button>
+                        </span>)}
+                  </div>
+                </div>
+              )}
+              {rowMsg?.id === p.id && <div className="banner err small">{rowMsg.text}</div>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

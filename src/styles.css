@@ -230,6 +230,8 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .opthead { padding: 8px 12px 4px; border-top: 1px solid var(--line); }
 
 .list { display: grid; gap: 10px; }
+.prow { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.prow:first-child { border-top: 0; padding-top: 0; }
 .titem { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-decoration: none; }
 .titem h3 { font-size: 17px; }
 .pill { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
