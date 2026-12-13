@@ -116,7 +116,7 @@ const newTournament = (teamsPerGroup: 4 | 5) => ({
   startTime: "21:00",
   matchMinutes: 20,
   teamsPerGroup,
-  teamNames: { A1: "Omar & Ali", B1: "Sara & Mona" },
+  teamPlayers: {} as Record<string, string[]>,
 });
 async function loadTournament(db: Firestore, tid: string): Promise<Tournament> {
   const s = await getDoc(doc(db, "tournaments", tid));
@@ -356,7 +356,7 @@ describe("tournaments", () => {
       await assertFails(api.createTournament(clubId, "eve", newTournament(4)));
       await assertFails(api.saveScore(tid, m, 1, 6, "eve"));
       await assertFails(api.saveTiebreak(tid, m, 1, "eve"));
-      await assertFails(api.saveTeamNames(tid, { A1: "Hacked" }));
+      await assertFails(api.saveTeamPlayers(tid, { A1: ["x"] }));
       await assertFails(api.updateTournament(tid, { name: "Hacked" }));
       await assertFails(api.setFormat(t, 5));
       await assertFails(api.clearScores(t));
@@ -374,7 +374,8 @@ describe("tournaments", () => {
     const tid = await assertSucceeds(api.createTournament(clubId, "sara", newTournament(4)));
 
     await assertSucceeds(api.updateTournament(tid, { name: "Friday night", startTime: "20:30", matchMinutes: 25 }));
-    await assertSucceeds(api.saveTeamNames(tid, { A1: "New name", B2: "Other" }));
+    const ali = await api.addPlayer(clubId, "sara", "Ali Hassan");
+    await assertSucceeds(api.saveTeamPlayers(tid, { A1: [ali.id], B2: [] }));
     await assertSucceeds(api.saveScore(tid, await loadMatch(sara, tid, "A-r0-0"), 1, 6, "sara"));
     await assertSucceeds(api.saveScore(tid, await loadMatch(sara, tid, "A-r0-0"), 2, 4, "sara"));
     const sf1 = await loadMatch(sara, tid, "SF1");
@@ -401,16 +402,34 @@ describe("tournaments", () => {
   it("clear scores and reset teams work on the biggest (10-team) format", async () => {
     const clubId = await startClub(OMAR);
     const omar = as(OMAR);
-    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(5));
+    const p1 = await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawy");
+    const p2 = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const tid = await api.createTournament(clubId, OMAR.uid, { ...newTournament(5), teamPlayers: { A1: [p1.id, p2.id] } });
     await api.saveScore(tid, await loadMatch(omar, tid, "B-r1-1"), 2, 3, OMAR.uid);
 
     await assertSucceeds(api.clearScores(await loadTournament(omar, tid)));
     expect(await peek(`tournaments/${tid}/matches/B-r1-1`)).toMatchObject({ score2: null });
-    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ name: "Omar & Ali" });
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ playerIds: [p1.id, p2.id] });
 
     await assertSucceeds(api.resetTeams(await loadTournament(omar, tid)));
-    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ name: "" });
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ name: "", playerIds: [] });
     expect(await count(`tournaments/${tid}/matches`)).toBe(23);
+  });
+
+  it("teams are made of players and changing them keeps the scores", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const p1 = await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawy");
+    const p2 = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const tid = await api.createTournament(clubId, OMAR.uid, { ...newTournament(4), teamPlayers: { A1: [p1.id, p2.id] } });
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ name: "", playerIds: [p1.id, p2.id] });
+    expect(await peek(`tournaments/${tid}/teams/B1`)).toMatchObject({ playerIds: [] });
+
+    await api.saveScore(tid, await loadMatch(omar, tid, "A-r0-0"), 1, 4, OMAR.uid);
+    await assertSucceeds(api.saveTeamPlayers(tid, { A1: [p2.id], B1: [p1.id] }));
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ playerIds: [p2.id] });
+    expect(await peek(`tournaments/${tid}/teams/B1`)).toMatchObject({ playerIds: [p1.id] });
+    expect(await peek(`tournaments/${tid}/matches/A-r0-0`)).toMatchObject({ score1: 4 });
   });
 
   it("an admin deletes a tournament with all its teams and matches", async () => {

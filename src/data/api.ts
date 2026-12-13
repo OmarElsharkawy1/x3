@@ -221,7 +221,7 @@ export interface NewTournament {
   startTime: string;
   matchMinutes: number;
   teamsPerGroup: TeamsPerGroup;
-  teamNames: Record<string, string>; // "A1" → name
+  teamPlayers: Record<string, string[]>; // "A1" → player ids; seats not listed start empty
 }
 
 export async function createTournament(clubId: string, uid: string, input: NewTournament): Promise<string> {
@@ -243,7 +243,7 @@ export async function createTournament(clubId: string, uid: string, input: NewTo
   GROUPS.forEach((g) =>
     [1, 2, 3, 4, 5].forEach((slot) => {
       const id = `${g}${slot}`;
-      const team: Omit<Team, "id"> = { group: g, slot, name: (input.teamNames[id] ?? "").trim() };
+      const team: Omit<Team, "id"> = { group: g, slot, name: "", playerIds: input.teamPlayers[id] ?? [] };
       batch.set(doc(db, "tournaments", tRef.id, "teams", id), team);
     }),
   );
@@ -256,17 +256,19 @@ export async function updateTournament(id: string, patch: Partial<Pick<Tournamen
   await updateDoc(doc(db, "tournaments", id), { ...patch, updatedAt: serverTimestamp() });
 }
 
-export async function saveTeamNames(tid: string, names: Record<string, string>) {
+/** Sets the players of the seats given. Scores stay; an old typed name stays too (players win). */
+export async function saveTeamPlayers(tid: string, seats: Record<string, string[]>) {
   const batch = writeBatch(db);
-  Object.entries(names).forEach(([id, name]) => batch.update(doc(db, "tournaments", tid, "teams", id), { name: name.trim() }));
+  Object.entries(seats).forEach(([id, playerIds]) => batch.update(doc(db, "tournaments", tid, "teams", id), { playerIds }));
   batch.update(doc(db, "tournaments", tid), { updatedAt: serverTimestamp() });
   await batch.commit();
 }
 
-/** Clears every name and score (a new tournament on the same page). */
+/** Clears every player, name and score. */
 export async function resetTeams(t: Tournament) {
   const batch = writeBatch(db);
-  GROUPS.forEach((g) => [1, 2, 3, 4, 5].forEach((s) => batch.update(doc(db, "tournaments", t.id, "teams", `${g}${s}`), { name: "" })));
+  GROUPS.forEach((g) => [1, 2, 3, 4, 5].forEach((s) =>
+    batch.update(doc(db, "tournaments", t.id, "teams", `${g}${s}`), { name: "", playerIds: [] })));
   await replaceMatches(t, t.teamsPerGroup, batch);
 }
 
