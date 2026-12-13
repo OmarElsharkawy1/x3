@@ -3,7 +3,7 @@ import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth"
 import { collection, doc, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMembership, type Membership } from "./api";
-import type { Match, Team, Tournament } from "../lib/types";
+import type { Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
   loading: boolean;
@@ -110,6 +110,23 @@ export function useClubTournaments(clubId: string | undefined) {
     if (!clubId) return;
     const q = query(collection(db, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"));
     return onSnapshot(q, (s) => setList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Tournament, "id">) }))), (e) => {
+      console.error(e);
+      setList([]);
+    });
+  }, [clubId]);
+  return list;
+}
+
+/** The club's players, live, sorted by name. null while loading. */
+export function useClubPlayers(clubId: string | undefined): Player[] | null {
+  const [list, setList] = useState<Player[] | null>(null);
+  useEffect(() => {
+    if (!clubId) { setList(null); return; }
+    const q = query(collection(db, "players"), where("clubId", "==", clubId));
+    return onSnapshot(q, (s) => {
+      const players = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Player, "id">) }));
+      setList(players.sort((a, b) => a.name.localeCompare(b.name)));
+    }, (e) => {
       console.error(e);
       setList([]);
     });

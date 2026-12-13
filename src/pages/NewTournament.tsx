@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { createTournament } from "../data/api";
+import { addPlayer, createTournament } from "../data/api";
+import { useClubPlayers, useOnline } from "../data/hooks";
 import { endTime } from "../lib/schedule";
+import { toPlayerIds, type SeatPlayers } from "../lib/teamPlayers";
 import type { TeamsPerGroup } from "../lib/types";
-import TeamNameFields from "../components/TeamNameFields";
+import TeamPlayersFields from "../components/TeamPlayersFields";
 
 const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
@@ -16,7 +18,9 @@ export default function NewTournament() {
   const [startTime, setStart] = useState("21:00");
   const [matchMinutes, setMinutes] = useState(20);
   const [n, setN] = useState<TeamsPerGroup>(4);
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [seats, setSeats] = useState<SeatPlayers>({});
+  const players = useClubPlayers(s.membership?.clubId);
+  const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -28,7 +32,7 @@ export default function NewTournament() {
       e.preventDefault();
       setBusy(true); setErr(null);
       try {
-        const id = await createTournament(s.membership!.clubId, s.user!.uid, { name, date, startTime, matchMinutes, teamsPerGroup: n, teamNames: names });
+        const id = await createTournament(s.membership!.clubId, s.user!.uid, { name, date, startTime, matchMinutes, teamsPerGroup: n, teamPlayers: toPlayerIds(seats, n) });
         nav(`/t/${id}`);
       } catch (e) { console.error(e); setErr("Couldn't create the tournament. Check your connection and try again."); setBusy(false); }
     }}>
@@ -55,9 +59,10 @@ export default function NewTournament() {
         </p>
       </div>
       <div className="card stack">
-        <h2>Team names</h2>
-        <p className="muted small">You can leave these blank and fill them in later.</p>
-        <TeamNameFields n={n} values={names} onChange={setNames} />
+        <h2>Teams</h2>
+        <p className="muted small">You can leave these empty and fill them in later.</p>
+        <TeamPlayersFields n={n} values={seats} onChange={setSeats} players={players ?? []} online={online}
+          onAdd={(playerName) => addPlayer(s.membership!.clubId, s.user!.uid, playerName)} />
       </div>
       {err && <div className="banner err">{err}</div>}
       <div className="row">

@@ -209,7 +209,24 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .trophy { width: 44px; height: 44px; border-radius: 50%; background: var(--gold); display: grid; place-items: center; color: var(--gold-ink); font: 800 18px var(--display); flex: none; }
 
 .teamcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-.teamcols label { display: grid; grid-template-columns: 34px 1fr; align-items: center; gap: 8px; font-weight: 700; font-size: 13px; color: var(--muted); }
+
+/* Player picker: two boxes per seat */
+.seat { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 8px; align-items: start; }
+.seatid { font-weight: 700; font-size: 13px; color: var(--muted); padding-top: 13px; }
+.seatboxes { display: grid; gap: 6px; min-width: 0; }
+.picker { display: grid; gap: 4px; min-width: 0; }
+.picker input { font-size: 16px; font-weight: 500; } /* 16px: iPhone doesn't zoom in on focus */
+.picked { display: flex; align-items: center; gap: 4px; min-height: 44px; padding-left: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); font-weight: 600; }
+.picked span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.picked .x { flex: none; width: 44px; height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }
+.opts { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.opt { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.opts > :first-child { border-top: 0; }
+.opt[aria-disabled="true"] { color: var(--muted); cursor: default; }
+.opt.add { flex-direction: column; align-items: flex-start; gap: 2px; font-weight: 600; }
+.opt.add:disabled { cursor: default; color: var(--muted); }
+.opt .why { font-weight: 400; }
+.opthead { padding: 8px 12px 4px; border-top: 1px solid var(--line); }
 
 .list { display: grid; gap: 10px; }
 .titem { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-decoration: none; }
@@ -233,4 +250,4 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-.teamcols input { font-weight: 500; font-size: 15px; color: var(--fg); }
+

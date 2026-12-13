@@ -1,15 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { useTournament } from "../data/hooks";
+import { useClubPlayers, useOnline, useTournament } from "../data/hooks";
 import {
-  clearScores, deleteTournament, resetTeams, saveScore, saveTeamNames, saveTiebreak, setFormat, updateTournament,
+  addPlayer, clearScores, deleteTournament, resetTeams, saveScore, saveTeamPlayers, saveTiebreak, setFormat, updateTournament,
 } from "../data/api";
 import { endTime, restingSlot, ROUNDS, slotTime } from "../lib/schedule";
 import { bracket, groupDone, hasResult, standings } from "../lib/standings";
 import { renderScheduleImage, shareOrDownload } from "../lib/exportImage";
+import { fromTeams, toPlayerIds, type SeatPlayers } from "../lib/teamPlayers";
 import type { Match, Team, TeamsPerGroup, Tournament } from "../lib/types";
-import TeamNameFields from "../components/TeamNameFields";
+import TeamPlayersFields from "../components/TeamPlayersFields";
 
 type Tab = "matches" | "standings" | "teams";
 
@@ -49,7 +50,7 @@ export default function TournamentPage() {
       </div>
       {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} isAdmin={isAdmin} uid={s.user?.uid ?? ""} />}
       {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} />}
-      {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} isAdmin={isAdmin} flash={flash} />}
+      {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} isAdmin={isAdmin} uid={s.user?.uid ?? ""} flash={flash} />}
       {!isAdmin && (
         <p className="muted small">
           Scores update live. {s.user ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}
@@ -281,16 +282,22 @@ function StandingsTab({ t, teams, matches }: { t: Tournament; teams: Team[]; mat
 
 /* ---------------- teams & team schedule ---------------- */
 
-function TeamsTab({ t, teams, matches, isAdmin, flash }: { t: Tournament; teams: Team[]; matches: Match[]; isAdmin: boolean; flash: (m: string) => void }) {
+function TeamsTab({ t, teams, matches, isAdmin, uid, flash }: {
+  t: Tournament; teams: Team[]; matches: Match[]; isAdmin: boolean; uid: string; flash: (m: string) => void;
+}) {
   const n = t.teamsPerGroup;
   const [editing, setEditing] = useState(false);
-  const [names, setNames] = useState<Record<string, string>>({});
+  const [seats, setSeats] = useState<SeatPlayers>({});
+  const [hints, setHints] = useState<Record<string, string>>({});
+  const clubPlayers = useClubPlayers(isAdmin ? t.clubId : undefined);
+  const online = useOnline();
   const [confirm, setConfirm] = useState<null | "format" | "clear" | "reset">(null);
   const [wantN, setWantN] = useState<TeamsPerGroup>(n);
   const anyScores = matches.some((m) => m.score1 != null || m.score2 != null);
 
   const openEdit = () => {
-    setNames(Object.fromEntries(teams.map((x) => [x.id, x.name])));
+    setSeats(fromTeams(teams));
+    setHints(Object.fromEntries(teams.filter((x) => x.name && !x.playerIds?.length).map((x) => [x.id, x.name])));
     setEditing(true);
   };
   const pickFormat = (k: TeamsPerGroup) => {
@@ -323,25 +330,26 @@ function TeamsTab({ t, teams, matches, isAdmin, flash }: { t: Tournament; teams:
             </div>
           </div>
           {confirm === "format" && (
-            <div className="confirm">Switch to {wantN * 2} teams? This clears all scores. Team names stay.
+            <div className="confirm">Switch to {wantN * 2} teams? This clears all scores. Players stay.
               <button className="btn danger sm" onClick={async () => { await setFormat(t, wantN); setConfirm(null); flash(`Switched to ${wantN * 2} teams`); }}>Switch and clear</button>
               <button className="btn sm" onClick={() => setConfirm(null)}>Cancel</button>
             </div>
           )}
           {editing && (
             <>
-              <TeamNameFields n={n} values={names} onChange={setNames} />
+              <TeamPlayersFields n={n} values={seats} onChange={setSeats} players={clubPlayers ?? []} online={online}
+                hints={hints} onAdd={(name) => addPlayer(t.clubId, uid, name)} />
               <div className="row">
-                <button className="btn primary" onClick={async () => { await saveTeamNames(t.id, names); setEditing(false); flash("Teams saved"); }}>Save teams</button>
+                <button className="btn primary" onClick={async () => { await saveTeamPlayers(t.id, toPlayerIds(seats, n)); setEditing(false); flash("Teams saved"); }}>Save teams</button>
                 <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
                 {confirm !== "reset"
                   ? <button className="btn danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>
-                  : <span className="confirm" style={{ marginLeft: "auto" }}>Remove all team names and scores?
-                      <button className="btn danger sm" onClick={async () => { await resetTeams(t); setConfirm(null); setNames({}); flash("Teams reset"); }}>Yes, reset</button>
+                  : <span className="confirm" style={{ marginLeft: "auto" }}>Remove all players and scores?
+                      <button className="btn danger sm" onClick={async () => { await resetTeams(t); setConfirm(null); setSeats({}); setHints({}); flash("Teams reset"); }}>Yes, reset</button>
                       <button className="btn sm" onClick={() => setConfirm(null)}>Keep</button>
                     </span>}
               </div>
-              <p className="muted small">Renaming a team keeps its scores.</p>
+              <p className="muted small">Changing a team's players keeps its scores.</p>
             </>
           )}
         </div>
