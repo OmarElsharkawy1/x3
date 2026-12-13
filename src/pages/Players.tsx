@@ -7,6 +7,13 @@ import { checkName, nameKey, pickerOptions, tidyName } from "../lib/names";
 import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
 
+const svg = { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2,
+  strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+const PencilIcon = () => <svg {...svg}><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>;
+const TrashIcon = () => (
+  <svg {...svg}><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /><path d="M10 11v6" /><path d="M14 11v6" /></svg>
+);
+
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 /** The club's players (admins only): add, rename, delete. */
@@ -20,6 +27,7 @@ export default function Players() {
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null); // the row whose Rename and Delete are showing
   const [rowMsg, setRowMsg] = useState<{ id: string; text: string } | null>(null);
 
   if (s.loading) return <div className="center muted">Loading…</div>;
@@ -56,7 +64,7 @@ export default function Players() {
     if (problem) { setRowMsg({ id: p.id, text: problem }); return; }
     try {
       await renamePlayer(p, renaming.text);
-      setRenaming(null); setRowMsg(null);
+      setRenaming(null); setRowMsg(null); setOpenId(null);
     } catch (e) {
       if (e instanceof NameTakenError) setRowMsg({ id: p.id, text: `${nameOf(e.playerId, tidyName(renaming.text))} already has that name.` });
       else { console.error(e); setRowMsg({ id: p.id, text: e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't rename. Check your connection and try again." }); }
@@ -125,21 +133,31 @@ export default function Players() {
                   <button className="btn" type="button" onClick={() => { setRenaming(null); setRowMsg(null); }}>Cancel</button>
                 </form>
               ) : (
-                <div className="row" style={{ justifyContent: "space-between" }}>
-                  <div style={{ minWidth: 0 }}>
-                    <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>
-                    <div className="muted small">{Math.round(p.rating)} · {p.ratedMatches} {p.ratedMatches === 1 ? "match" : "matches"}</div>
+                <>
+                  <div className="prow-head">
+                    <div style={{ minWidth: 0 }}>
+                      <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>
+                      <div className="muted small">{Math.round(p.rating)} · {p.ratedMatches} {p.ratedMatches === 1 ? "match" : "matches"}</div>
+                    </div>
+                    <button className="btn ghost icon" type="button" aria-label={`Edit ${p.name}`} aria-expanded={openId === p.id}
+                      onClick={() => { setOpenId(openId === p.id ? null : p.id); setConfirmDel(null); setRowMsg(null); }}>
+                      <PencilIcon />
+                    </button>
                   </div>
-                  <div className="row">
-                    <button className="btn ghost" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name }); setConfirmDel(null); setRowMsg(null); }}>Rename</button>
-                    {p.ratedMatches === 0 && (confirmDel !== p.id
-                      ? <button className="btn ghost" type="button" onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>Delete</button>
-                      : <span className="confirm">Delete {p.name}?
-                          <button className="btn danger" type="button" onClick={() => remove(p)}>Delete</button>
-                          <button className="btn" type="button" onClick={() => setConfirmDel(null)}>Keep</button>
-                        </span>)}
-                  </div>
-                </div>
+                  {openId === p.id && (
+                    <div className="row">
+                      <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name }); setConfirmDel(null); setRowMsg(null); }}>Rename</button>
+                      {p.ratedMatches === 0 && (confirmDel !== p.id
+                        ? <button className="btn danger icon" type="button" aria-label={`Delete ${p.name}`} onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>
+                            <TrashIcon />
+                          </button>
+                        : <span className="confirm">Delete {p.name}?
+                            <button className="btn danger" type="button" onClick={() => remove(p)}>Delete</button>
+                            <button className="btn" type="button" onClick={() => setConfirmDel(null)}>Keep</button>
+                          </span>)}
+                    </div>
+                  )}
+                </>
               )}
               {rowMsg?.id === p.id && <div className="banner err small">{rowMsg.text}</div>}
             </div>
