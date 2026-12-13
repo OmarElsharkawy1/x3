@@ -1,20 +1,35 @@
+import { useRef } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useOnline, useSession } from "./data/hooks";
 import { SessionContext } from "./session";
 import { firebaseConfigured, usingEmulators } from "./firebase";
-import { signOut } from "./data/api";
 import Home from "./pages/Home";
 import NewTournament from "./pages/NewTournament";
 import TournamentPage from "./pages/TournamentPage";
 import Admins from "./pages/Admins";
 import Players from "./pages/Players";
 import InstallHint from "./components/InstallHint";
+import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
+import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
 
 export default function App() {
   const session = useSession();
   const online = useOnline();
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
+  const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
+    onRegisteredSW(_url, r) { registration.current = r; },
+  });
+  const checkForUpdate = async (): Promise<UpdateCheck> => {
+    const r = registration.current;
+    if (!r) return "unavailable";
+    if (!navigator.onLine) throw new Error("offline");
+    await withTimeout(r.update(), SERVER_TIMEOUT_MS);
+    return r.installing || r.waiting ? "found" : "none";
+  };
+  // On a first visit no service worker controls the page yet, so the new version is already active and a plain
+  // reload is all it takes (asking it to take over would wait for an event that never comes).
+  const applyUpdate = () => (navigator.serviceWorker?.controller ? updateServiceWorker(true) : location.reload());
 
   return (
     <SessionContext.Provider value={session}>
@@ -30,11 +45,8 @@ export default function App() {
               <Link to="/players" className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
               <Link to="/admins" className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
             </>}
-            <button className="iconbtn" onClick={() => signOut()} title={`Signed in as ${session.user.email ?? ""}. Sign out`} aria-label="Sign out">
-              {session.user.photoURL
-                ? <img className="avatar" src={session.user.photoURL} alt="" referrerPolicy="no-referrer" />
-                : <span className="avatar" />}
-            </button>
+            <AccountMenu user={session.user} membership={session.membership} needRefresh={needRefresh}
+              onUpdate={applyUpdate} checkForUpdate={checkForUpdate} />
           </>
         )}
       </header>
@@ -58,7 +70,7 @@ export default function App() {
       {needRefresh && (
         <div className="toast" role="status">
           A new version of X3 Padel is ready.
-          <button className="btn primary sm" onClick={() => updateServiceWorker(true)}>Reload</button>
+          <button className="btn primary sm" onClick={applyUpdate}>Reload</button>
         </div>
       )}
     </SessionContext.Provider>

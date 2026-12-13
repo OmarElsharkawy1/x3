@@ -31,6 +31,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting").
 - **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded.
 - **PWA:** installable, offline Firestore cache (scores entered offline sync later), and an update prompt.
+- **Account menu:** tapping the avatar opens a dropdown (it never signs out by itself). It shows name, club and role, and email; an **Appearance** choice of System / Light / Dark, saved per device; the version (build time) with **Check for updates** / **Update now**; and **Sign out**. No profile-picture changes: uploads would need Storage, which needs the Blaze plan.
 
 ## Stack
 
@@ -57,10 +58,12 @@ src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, tak
 src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
 src/lib/exportImage.ts   renderScheduleImage() canvas PNG + shareOrDownload()
+src/lib/theme.ts         System/Light/Dark choice (localStorage x3.theme); index.html's inline script applies it before paint
+src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ is set by vite.config.ts)
 src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches)
 src/data/hooks.ts        live listeners: useSession, useTournament, useClubTournaments, useClubAdmins, useClubPlayers, useTeamPlayers, useOnline
 src/pages/               Home (sign-in, list), NewTournament, TournamentPage (tabs), Players, Admins
-src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), InstallHint
+src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), AccountMenu (the avatar), InstallHint
 src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
 firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds array-contains (collection group, for deletePlayer)
@@ -102,7 +105,7 @@ tournaments/{tid}/matches/{id}      id "A-r{round}-{k}" | "SF1" | "SF2" | "F"; s
 
 ## Brand and UI conventions
 
-- **Colors:** navy `#0B1426`, gold `#D4AF5A`, off-white `#F5F5F2`. Group A is blue and Group B is purple. Dark mode follows the system setting.
+- **Colors:** navy `#0B1426`, gold `#D4AF5A`, off-white `#F5F5F2`. Group A is blue and Group B is purple. Dark mode follows the system setting unless the admin picks Light or Dark in the account menu. Dark colors are keyed off `:root[data-theme="dark"]`, never the media query.
 - **Fonts:** Montserrat for display text, Inter for body text.
 - **Mobile first:** tap targets at least 44px, safe-area padding, and no horizontal page scroll (wide tables scroll inside their own box).
 - **Copy:** plain and specific, with buttons that say what they do. Confirmations are shown inside the page; never use `confirm()`.

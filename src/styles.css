@@ -72,6 +72,30 @@ h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
 }
 .iconbtn:hover { background: rgba(255,255,255,.08); }
 
+/* Account menu (the avatar) */
+.acct { position: relative; }
+.acct-panel {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 30;
+  width: min(320px, calc(100vw - 24px));
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 12px 40px rgba(11, 20, 38, .25); display: grid; text-align: left; overflow: hidden;
+}
+.acct-panel:focus { outline: none; }
+.acct-sec { padding: 14px 16px; display: grid; gap: 10px; justify-items: start; }
+.acct-sec + .acct-sec { border-top: 1px solid var(--line); }
+.acct-who { display: flex; gap: 12px; align-items: center; }
+.acct-who .avatar { width: 44px; height: 44px; flex: none; }
+.acct-who .name { font-weight: 700; overflow-wrap: anywhere; }
+.acct-who .sub { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.acct-label { font: 700 11px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+.acct-panel .seg { display: flex; width: 100%; }
+.acct-panel .seg button { flex: 1; min-height: 44px; padding: 0 8px; }
+.acct-signout {
+  min-height: 48px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none;
+  color: var(--danger); font: inherit; font-weight: 600; text-align: left; cursor: pointer;
+}
+.acct-signout:hover, .acct-signout:focus-visible { background: var(--surface-2); }
+
 .page {
   max-width: 920px; margin: 0 auto;
   padding: 20px max(16px, env(safe-area-inset-right, 0px)) calc(env(safe-area-inset-bottom, 0px) + 48px) max(16px, env(safe-area-inset-left, 0px));
