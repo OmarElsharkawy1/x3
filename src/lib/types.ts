@@ -25,7 +25,20 @@ export interface Team {
   group: GroupId;
   slot: number; // 1..5
   name: string;
-  playerIds?: string[]; // future: links to global players
+  playerIds?: string[]; // players/{id}; empty or absent on old tournaments with a typed name
+}
+
+/** players/{playerId}: one global list. The name is unique in its club (clubs/{clubId}/playerNames/{nameKey}). */
+export interface Player {
+  id: string;
+  name: string; // "Omar Elsharkawy", tidied
+  nameKey: string; // "omarelsharkawy"
+  clubId: string; // home club, whose lock holds the name
+  rating: number; // starts at 1000
+  ratedMatches: number;
+  uid: string | null; // future: linked account
+  createdBy: string;
+  createdAt?: unknown;
 }
 
 export type Stage = "group" | "semi" | "final";

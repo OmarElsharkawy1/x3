@@ -1,0 +1,99 @@
+// Player names: English only, unique within a club by their key.
+import type { Player } from "./types";
+
+/** Trim, collapse spaces, capitalize the first letter of each word; the rest stays as typed ("McDonald"). */
+export function tidyName(raw: string): string {
+  return raw
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+/** What "the same name" means: lower-case, letters and digits only. firestore.rules checks the same rule. */
+export const nameKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** An error message for the person typing, or null when the name can be saved. */
+export function checkName(raw: string): string | null {
+  const name = tidyName(raw);
+  if (!name) return "Type a name.";
+  if (!/^[A-Za-z .'-]+$/.test(name)) return "Use English letters only.";
+  if (name.length > 40) return "Keep it to 40 characters.";
+  if (name.split(" ").filter((w) => /[A-Za-z]/.test(w)).length < 2) return "Add a family name, like Omar Elsharkawy.";
+  return null;
+}
+
+/** "Omar Elsharkawy" → "Omar E.": first word plus the last word's initial. */
+export function shortName(name: string): string {
+  const words = name.split(" ").filter(Boolean);
+  if (words.length < 2) return name;
+  const initial = words[words.length - 1].replace(/[^A-Za-z]/g, "").charAt(0).toUpperCase();
+  return initial ? `${words[0]} ${initial}.` : words[0];
+}
+
+export interface PickerOptions {
+  /** Ranked, at most 6. */
+  matches: Player[];
+  /** "Did you mean", at most 3, never repeats a match. */
+  similar: Player[];
+  /** null when nothing is typed or the name already exists. */
+  add: { name: string; error: string | null } | null;
+}
+
+const MAX_MATCHES = 6;
+const MAX_SIMILAR = 3;
+
+/** Keys of each word, so "Karim Omar" can be found from "omar". */
+const wordKeys = (name: string) => name.split(" ").map(nameKey).filter(Boolean);
+
+/** 0: the name starts with it; 1: a later word starts with it; 2: it's inside a word; -1: no match. */
+function rank(p: Player, key: string): number {
+  if (p.nameKey.startsWith(key)) return 0;
+  const words = wordKeys(p.name);
+  for (let i = 1; i < words.length; i++) if (words.slice(i).join("").startsWith(key)) return 1;
+  return p.nameKey.includes(key) ? 2 : -1;
+}
+
+function editDistance(a: string, b: string): number {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/** Close to the typed name: a spelling within 2 edits, or the same first and last word. */
+function isSimilar(p: Player, key: string, typedWords: string[]): boolean {
+  if (editDistance(p.nameKey, key) <= 2) return true;
+  const words = wordKeys(p.name);
+  return typedWords.length >= 2 && words.length >= 2
+    && words[0] === typedWords[0] && words[words.length - 1] === typedWords[typedWords.length - 1];
+}
+
+export function pickerOptions(players: Player[], typed: string): PickerOptions {
+  const key = nameKey(typed);
+  if (!key) return { matches: [], similar: [], add: null };
+
+  const matches = players
+    .map((p) => ({ p, r: rank(p, key) }))
+    .filter((x) => x.r >= 0)
+    .sort((a, b) => a.r - b.r || a.p.name.localeCompare(b.p.name))
+    .slice(0, MAX_MATCHES)
+    .map((x) => x.p);
+
+  if (players.some((p) => p.nameKey === key)) return { matches, similar: [], add: null };
+
+  const shown = new Set(matches.map((p) => p.id));
+  const typedWords = wordKeys(tidyName(typed));
+  const similar = players
+    .filter((p) => !shown.has(p.id) && isSimilar(p, key, typedWords))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, MAX_SIMILAR);
+
+  return { matches, similar, add: { name: tidyName(typed), error: checkName(typed) } };
+}

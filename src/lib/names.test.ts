@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { checkName, nameKey, pickerOptions, shortName, tidyName } from "./names";
+import type { Player } from "./types";
+
+const P = (name: string, id = nameKey(name)): Player =>
+  ({ id, name, nameKey: nameKey(name), clubId: "c", rating: 1000, ratedMatches: 0, uid: null, createdBy: "u" });
+const club = ["Omar Elsharkawy", "Omar Elsayed", "Ali Hassan", "Mohamed Ahmed Hassan", "Karim Omar"].map((n) => P(n));
+const names = (ps: Player[]) => ps.map((p) => p.name);
+
+describe("names", () => {
+  it("tidies spacing and capitalizes each word, keeping the rest as typed", () => {
+    expect(tidyName("  omar   elsharkawy ")).toBe("Omar Elsharkawy");
+    expect(tidyName("ronald mcDonald")).toBe("Ronald McDonald");
+  });
+  it("keys ignore case, spaces and punctuation", () => {
+    expect(nameKey("Omar El-Sharkawy")).toBe("omarelsharkawy");
+    expect(nameKey("omar  elsharkawy")).toBe("omarelsharkawy");
+    expect(nameKey("O'Brien Jr.")).toBe("obrienjr");
+  });
+  it("accepts English first and family names only", () => {
+    expect(checkName("Omar Elsharkawy")).toBeNull();
+    expect(checkName("mary-jane o'brien")).toBeNull();
+    expect(checkName("   ")).toBe("Type a name.");
+    expect(checkName("Omar")).toBe("Add a family name, like Omar Elsharkawy.");
+    expect(checkName("عمر الشرقاوي")).toBe("Use English letters only.");
+    expect(checkName("Omar 2")).toBe("Use English letters only.");
+    expect(checkName("A".repeat(20) + " " + "B".repeat(20))).toBe("Keep it to 40 characters.");
+  });
+  it("short form is the first name plus the last name's initial", () => {
+    expect(shortName("Omar Elsharkawy")).toBe("Omar E.");
+    expect(shortName("Mohamed Ahmed Hassan")).toBe("Mohamed H.");
+  });
+});
+
+describe("picker options", () => {
+  it("matches anywhere; names starting with it first, then other words, then mid-word", () => {
+    expect(names(pickerOptions(club, "omar").matches)).toEqual(["Omar Elsayed", "Omar Elsharkawy", "Karim Omar"]);
+    expect(names(pickerOptions(club, "has").matches)).toEqual(["Ali Hassan", "Mohamed Ahmed Hassan"]);
+    expect(names(pickerOptions(club, "shark").matches)).toEqual(["Omar Elsharkawy"]);
+    expect(names(pickerOptions(club, "omar els").matches)).toEqual(["Omar Elsayed", "Omar Elsharkawy"]);
+  });
+  it("shows at most 6 matches", () => {
+    const many = Array.from({ length: 8 }, (_, i) => P(`Ahmed ${"Abcdefgh"[i]}ly`));
+    expect(pickerOptions(many, "ahmed").matches).toHaveLength(6);
+  });
+  it("offers Add with the tidied name, unless the name already exists", () => {
+    expect(pickerOptions(club, "omar el-sharkawy").add).toBeNull();
+    expect(names(pickerOptions(club, "omar el-sharkawy").matches)).toEqual(["Omar Elsharkawy"]);
+    expect(pickerOptions(club, "tarek  fahmy").add).toEqual({ name: "Tarek Fahmy", error: null });
+    expect(pickerOptions(club, "tarek").add).toEqual({ name: "Tarek", error: "Add a family name, like Omar Elsharkawy." });
+    expect(pickerOptions(club, "  ")).toEqual({ matches: [], similar: [], add: null });
+  });
+  it("did you mean: a close spelling, or the same first and last name", () => {
+    expect(names(pickerOptions(club, "Omar Elsharkawi").similar)).toEqual(["Omar Elsharkawy"]);
+    expect(names(pickerOptions(club, "Mohamed Hassan").similar)).toEqual(["Mohamed Ahmed Hassan"]);
+    expect(pickerOptions(club, "Omar Els").similar).toEqual([]); // both Omars are already matches
+  });
+});
