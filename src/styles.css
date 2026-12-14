@@ -250,6 +250,14 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .sched .ct { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); display: block; }
 .sched .rest { color: var(--muted); font-style: italic; }
 
+.ko-list { list-style: none; margin: 0; padding: 4px 0; }
+.ko-list li { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.ko-list li:first-child { border-top: 0; }
+.ko-list .ko-id { flex: 0 0 44px; font-weight: 700; color: var(--muted); font-size: 12px; }
+.ko-list .ko-teams { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ko-list .win { font-weight: 700; }
+.ko-list .tbd { color: var(--muted); font-style: italic; }
+.ko-list .ko-score { font-weight: 700; font-variant-numeric: tabular-nums; }
 .champ { background: var(--navy); color: #fff; border-radius: var(--radius); padding: 18px 20px; display: flex; gap: 14px; align-items: center; }
 .champ small { color: var(--gold); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
 .champ b { display: block; font: 800 24px var(--display); }

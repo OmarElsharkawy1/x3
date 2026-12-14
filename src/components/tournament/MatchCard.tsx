@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { saveScore, saveTiebreak } from "../../data/api";
 import { hasResult } from "../../lib/standings";
 import { labelFor } from "../../lib/teamPlayers";
@@ -8,7 +8,8 @@ import { teamName, type Labels } from "./shared";
 /**
  * One match: two teams (full names on two lines), games per side, and for admins score boxes.
  * `scoreError` (the cup's first-to-6 rule) refuses a pair of scores: the card shows the message
- * and keeps the typed box unsaved until the pair is valid.
+ * and keeps the typed box unsaved until the pair is valid. A typed value stays in use until the
+ * saved score catches up, so a fast second box is checked against the first box's new value.
  */
 export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isAdmin, uid, waiting, scoreError }: {
   tid: string; m: Match; label: string; chip: string; t1: string | null; t2: string | null; ph?: [string, string];
@@ -30,6 +31,14 @@ export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isA
   const toVal = (raw: string) => (raw === "" ? null : Math.max(0, Math.min(99, Math.floor(+raw))));
   const saved = (k: 1 | 2) => (k === 1 ? m.score1 : m.score2);
   const save = (k: 1 | 2, v: number | null) => saveScore(tid, m, k, v, uid, ko ? [t1, t2] : undefined).catch(console.error);
+  // Drop a typed value once the match's saved score equals it.
+  useEffect(() => {
+    setDraft((d) => {
+      const left = { ...d };
+      ([1, 2] as const).forEach((k) => { if (left[k] !== undefined && toVal(left[k]!) === (k === 1 ? m.score1 : m.score2)) delete left[k]; });
+      return Object.keys(left).length === Object.keys(d).length ? d : left;
+    });
+  }, [m.score1, m.score2]);
   const set = (side: 1 | 2, raw: string) => {
     const v = toVal(raw);
     if (raw !== "" && Number.isNaN(v)) return;
@@ -39,8 +48,9 @@ export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isA
     const problem = scoreError(cur(1), cur(2));
     setErr(problem);
     if (problem) { setDraft(next); return; }
-    ([1, 2] as const).forEach((k) => { if (cur(k) !== saved(k)) save(k, cur(k)); });
-    setDraft({});
+    const sent: Partial<Record<1 | 2, string>> = {};
+    ([1, 2] as const).forEach((k) => { if (cur(k) !== saved(k)) { save(k, cur(k)); sent[k] = next[k] ?? String(cur(k) ?? ""); } });
+    setDraft(sent);
   };
   const side = (k: 1 | 2, id: string | null, win: boolean, placeholder?: string) => {
     const team = labelFor(labels, id);

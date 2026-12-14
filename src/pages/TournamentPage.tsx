@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { membershipFor, useCanSeeMoney, useTeamPlayers, useTournament } from "../data/hooks";
@@ -6,7 +6,7 @@ import { endTime, restingSlot, ROUNDS, slotTime } from "../lib/schedule";
 import { bracket, groupDone, standings } from "../lib/standings";
 import { labelFor, teamLabels } from "../lib/teamPlayers";
 import type { Match, Team, Tournament } from "../lib/types";
-import Header from "../components/tournament/Header";
+import Frame from "../components/tournament/Frame";
 import MatchCard from "../components/tournament/MatchCard";
 import { Slot, useCollapsed } from "../components/tournament/RoundSection";
 import GroupTable from "../components/tournament/GroupTable";
@@ -14,17 +14,12 @@ import TeamSchedule from "../components/tournament/TeamSchedule";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
 import { teamName, type Labels } from "../components/tournament/shared";
 import MoneyTab from "./MoneyTab";
-
-type Tab = "matches" | "standings" | "teams" | "money";
-const TABS: Tab[] = ["matches", "standings", "teams", "money"];
-const TAB_NAMES: Record<Tab, string> = { matches: "Matches", standings: "Standings", teams: "Teams", money: "Money" };
+import CupPage from "./CupPage";
 
 export default function TournamentPage() {
   const { id } = useParams();
   const s = useSessionContext();
   const data = useTournament(id);
-  const [tab, setTab] = useState<Tab>(() => (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) as Tab : "matches"));
-  const [toast, setToast] = useState<string | null>(null);
 
   const teamPlayers = useTeamPlayers(data.teams);
   const labels = useMemo(() => teamLabels(data.teams, teamPlayers.players), [data.teams, teamPlayers.players]);
@@ -47,31 +42,19 @@ export default function TournamentPage() {
     );
   }
 
-  const go = (x: Tab) => { setTab(x); history.replaceState(null, "", `#${x}`); };
-  const tabs = canMoney ? TABS : TABS.filter((x) => x !== "money");
-  const shown: Tab = tabs.includes(tab) ? tab : "matches";
-  const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
+  const uid = s.user?.uid ?? "";
+  const common = { t, teams: data.teams, matches: data.matches, labels, isAdmin, canMoney, uid, signedIn: Boolean(s.user) };
+  if (t.format === "cup12") return <CupPage {...common} players={teamPlayers.players} />;
 
   return (
-    <>
-      <Header t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} flash={flash}
-        subtitle={`${t.teamsPerGroup * 2} teams · 2 groups of ${t.teamsPerGroup}`} endTime={endTime(t)} />
-      <div className="tabs" role="tablist">
-        {tabs.map((x) => (
-          <button key={x} role="tab" aria-selected={shown === x} onClick={() => go(x)}>{TAB_NAMES[x]}</button>
-        ))}
-      </div>
-      {shown === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} />}
-      {shown === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
-      {shown === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} flash={flash} />}
-      {shown === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} />}
-      {!isAdmin && (
-        <p className="muted small">
-          Scores update live. {s.user ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}
-        </p>
-      )}
-      {toast && <div className="toast" role="status">{toast}</div>}
-    </>
+    <Frame {...common} subtitle={`${t.teamsPerGroup * 2} teams · 2 groups of ${t.teamsPerGroup}`} endTime={endTime(t)}>
+      {(tab, flash) => <>
+        {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={uid} />}
+        {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
+        {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
+        {tab === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} />}
+      </>}
+    </Frame>
   );
 }
 
