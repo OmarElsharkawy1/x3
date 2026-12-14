@@ -47,7 +47,7 @@ export interface Payer { key: string; name: string; onTeam: boolean }
 
 /** Everyone who owes the night's fee, in seat order, then anyone who paid but is no longer on a team. */
 export function payers(teams: Team[], n: TeamsPerGroup, names: Map<string, string>, paid: string[]): Payer[] {
-  const order = (t: Team) => (t.group === "A" ? 0 : 10) + t.slot;
+  const order = (t: Team) => "ABCD".indexOf(t.group) * 10 + t.slot;
   const list: Payer[] = [];
   [...teams].filter((t) => t.slot <= n).sort((a, b) => order(a) - order(b)).forEach((t) => {
     const ids = t.playerIds ?? [];

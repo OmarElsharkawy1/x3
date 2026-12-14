@@ -121,3 +121,14 @@ describe("defaultFee", () => {
     expect(defaultFee(nights, "2026-12-13")).toBeNull();
   });
 });
+
+describe("payers in a 12-team cup", () => {
+  it("lists 24 players in A1, A2, A3, B1 … D3 order", () => {
+    const seats = ["D3", "B1", "A2", "C1", "A1", "D1", "B3", "C3", "A3", "B2", "C2", "D2"];
+    const teams: Team[] = seats.map((id) => ({ id, group: id[0] as Team["group"], slot: Number(id[1]), name: "", playerIds: [`${id}a`, `${id}b`] }));
+    const list = payers(teams, 3, new Map(), []);
+    expect(list).toHaveLength(24);
+    expect(list.filter((_, i) => i % 2 === 0).map((p) => p.key.slice(0, 2))).toEqual(
+      ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3"]);
+  });
+});

@@ -1,7 +1,8 @@
 // Firestore document shapes (see docs/DATA_MODEL.md).
 
-export type GroupId = "A" | "B";
-export type TeamsPerGroup = 4 | 5;
+export type GroupId = "A" | "B" | "C" | "D";
+/** 4 or 5: two groups (8 or 10 teams). 3: the 12-team cup, four groups of 3. */
+export type TeamsPerGroup = 3 | 4 | 5;
 
 export interface Tournament {
   id: string;
@@ -12,6 +13,8 @@ export interface Tournament {
   matchMinutes: number; // 20
   courts: number; // 4
   teamsPerGroup: TeamsPerGroup;
+  /** "cup12": 12 teams in groups A–D of 3, quarter-finals, first to 6 games. Absent on 8/10-team nights. */
+  format?: "cup12";
   knockoutCourts: { sf1: number; sf2: number; final: number };
   status: "active" | "completed";
   createdBy: string;
@@ -19,7 +22,7 @@ export interface Tournament {
   updatedAt?: unknown;
 }
 
-/** Team ids are the seat: "A1".."A5", "B1".."B5". Slot 5 is ignored in 8-team format. */
+/** Team ids are the seat: "A1".."A5", "B1".."B5" (slot 5 ignored with 8 teams), or "A1".."D3" in the cup. */
 export interface Team {
   id: string;
   group: GroupId;
@@ -28,12 +31,13 @@ export interface Team {
   playerIds?: string[]; // players/{id}; empty or absent on old tournaments with a typed name
 }
 
-/** players/{playerId}: one global list. The name is unique in its club (clubs/{clubId}/playerNames/{nameKey}). */
+/** players/{playerId}: one list for every club. The name is unique across clubs (playerNames/{nameKey}). */
 export interface Player {
   id: string;
   name: string; // "Omar Elsharkawy", tidied
   nameKey: string; // "omarelsharkawy"
-  clubId: string; // home club, whose lock holds the name
+  clubId: string; // the club that added the player (only its admins delete them)
+  editedInClub?: string; // the club the last rename was made in
   rating: number; // starts at 1000
   ratedMatches: number;
   uid: string | null; // future: linked account
@@ -41,10 +45,10 @@ export interface Player {
   createdAt?: unknown;
 }
 
-export type Stage = "group" | "semi" | "final";
+export type Stage = "group" | "quarter" | "semi" | "final";
 
 export interface Match {
-  id: string; // "A-r0-0", "SF1", "SF2", "F"
+  id: string; // "A-r0-0", "QF1".."QF4" (cup), "SF1", "SF2", "F"
   stage: Stage;
   group: GroupId | null;
   round: number; // group round index, or slot index for knockouts

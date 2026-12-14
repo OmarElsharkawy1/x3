@@ -6,7 +6,7 @@ import type { Match, Team, Tournament } from "./types";
 // Fixed print palette (brand colors), independent of the app theme.
 const C = {
   bg: "#F5F5F2", card: "#FFFFFF", line: "#E2E0D8", fg: "#0B1426", muted: "#5E6675",
-  navy: "#0B1426", gold: "#D4AF5A", A: "#2F6FB5", B: "#7A4FB5", band: "#EEEDE6",
+  navy: "#0B1426", gold: "#D4AF5A", A: "#2F6FB5", B: "#7A4FB5", C: "#0E8A7D", D: "#B45F24", band: "#EEEDE6",
 };
 const DISP = 'Montserrat, "Arial Narrow", Arial, sans-serif';
 const BODY = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';

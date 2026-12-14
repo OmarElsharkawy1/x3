@@ -7,6 +7,12 @@ import type { GroupId, Match, TeamsPerGroup, Tournament } from "./types";
  * Each round fills 4 courts: Group A on courts 1–2, Group B on courts 3–4.
  */
 export const ROUNDS: Record<TeamsPerGroup, { pairs: [number, number][]; rest: number | null }[]> = {
+  // The 12-team cup's groups of 3 (src/lib/cup.ts): 1v2, 1v3, 2v3, each group on its own court.
+  3: [
+    { pairs: [[0, 1]], rest: 2 },
+    { pairs: [[0, 2]], rest: 1 },
+    { pairs: [[1, 2]], rest: 0 },
+  ],
   4: [
     { pairs: [[0, 1], [2, 3]], rest: null },
     { pairs: [[0, 2], [1, 3]], rest: null },
