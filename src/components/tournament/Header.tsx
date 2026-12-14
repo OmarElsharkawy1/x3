@@ -6,6 +6,7 @@ import { hasResult } from "../../lib/standings";
 import { renderScheduleImage, shareOrDownload } from "../../lib/exportImage";
 import type { Match, Team, Tournament } from "../../lib/types";
 import type { Labels } from "./shared";
+import MinutesInput from "../MinutesInput";
 
 /** Title, progress, Share link, Schedule image and (admins) Edit details with Delete. */
 export default function Header({ t, teams, matches, labels, isAdmin, flash, subtitle, endTime }: {
@@ -78,7 +79,7 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
         <label className="field"><span>Name</span><input id="dName" type="text" value={v.name} maxLength={60} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
         <label className="field"><span>Date</span><input id="dDate" type="date" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} /></label>
         <label className="field"><span>Start time</span><input id="dStart" type="time" value={v.startTime} onChange={(e) => setV({ ...v, startTime: e.target.value })} /></label>
-        <label className="field"><span>Match length (minutes)</span><input id="dMin" type="number" min={5} max={90} value={v.matchMinutes} onChange={(e) => setV({ ...v, matchMinutes: Math.max(5, Math.min(90, +e.target.value || 20)) })} /></label>
+        <label className="field"><span>Match length (minutes)</span><MinutesInput id="dMin" value={v.matchMinutes} onChange={(n) => setV((cur) => ({ ...cur, matchMinutes: n }))} /></label>
       </div>
       {err && <div className="banner err">{err}</div>}
       <div className="row">

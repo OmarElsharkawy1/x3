@@ -8,6 +8,7 @@ import { CUP_GROUPS, CUP_MINUTES, cupEndTime } from "../lib/cup";
 import { toPlayerIds, type SeatPlayers } from "../lib/teamPlayers";
 import type { TeamsPerGroup } from "../lib/types";
 import TeamPlayersFields from "../components/TeamPlayersFields";
+import MinutesInput from "../components/MinutesInput";
 
 const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
@@ -54,7 +55,7 @@ export default function NewTournament() {
           <label className="field"><span>Date</span><input id="tDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
           <label className="field"><span>Start time</span><input id="tStart" type="time" value={startTime} onChange={(e) => setStart(e.target.value)} required /></label>
           <label className="field"><span>Match length (minutes)</span>
-            <input id="tMin" type="number" inputMode="numeric" min={5} max={90} value={matchMinutes} onChange={(e) => setMinutes(Math.max(5, Math.min(90, +e.target.value || 20)))} />
+            <MinutesInput id="tMin" value={matchMinutes} onChange={setMinutes} />
           </label>
         </div>
         <div className="row">
