@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { User } from "firebase/auth";
 import { signOut, type Membership } from "../data/api";
 import { readChoice, saveChoice, type ThemeChoice } from "../lib/theme";
@@ -22,9 +22,11 @@ const CHECK_NOTE: Partial<Record<string, string>> = {
 };
 
 /** The avatar in the top bar and the account menu it opens. */
-export default function AccountMenu({ user, membership, needRefresh, onUpdate, checkForUpdate }: {
+export default function AccountMenu({ user, membership, memberships, onSwitchClub, needRefresh, onUpdate, checkForUpdate }: {
   user: User;
   membership: Membership | null;
+  memberships: Membership[];
+  onSwitchClub: (clubId: string) => void;
   needRefresh: boolean;
   onUpdate: () => void;
   checkForUpdate: () => Promise<UpdateCheck>;
@@ -36,6 +38,7 @@ export default function AccountMenu({ user, membership, needRefresh, onUpdate, c
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const { key: locationKey } = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => setOpen(false), [locationKey]);
 
@@ -97,6 +100,24 @@ export default function AccountMenu({ user, membership, needRefresh, onUpdate, c
               <div className="sub">{user.email}</div>
             </div>
           </div>
+          {memberships.length >= 2 && (
+            <div className="acct-sec">
+              <div className="acct-label" id="acct-club">Club</div>
+              <div className="acct-clubs" role="group" aria-labelledby="acct-club">
+                {memberships.map((m) => {
+                  const on = m.clubId === membership?.clubId;
+                  return (
+                    <button key={m.clubId} type="button" className="acct-club" aria-pressed={on}
+                      onClick={() => { setOpen(false); if (!on) { onSwitchClub(m.clubId); navigate("/"); } }}>
+                      <span className="tick" aria-hidden="true">{on ? "✓" : ""}</span>
+                      <span className="club-name">{m.clubName}</span>
+                      <span className="club-role">{m.role === "owner" ? "Owner" : "Admin"}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="acct-sec">
             <div className="acct-label" id="acct-appearance">Appearance</div>
             <div className="seg" role="group" aria-labelledby="acct-appearance">

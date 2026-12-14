@@ -46,7 +46,8 @@ export default function App() {
               <Link to="/players" className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
               <Link to="/admins" className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
             </>}
-            <AccountMenu user={session.user} membership={session.membership} needRefresh={needRefresh}
+            <AccountMenu user={session.user} membership={session.membership} memberships={session.memberships}
+              onSwitchClub={session.switchClub} needRefresh={needRefresh}
               onUpdate={applyUpdate} checkForUpdate={checkForUpdate} />
           </>
         )}

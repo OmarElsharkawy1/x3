@@ -1,22 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
 import { collection, doc, documentId, getDocs, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
-import { loadMemberships, type Membership } from "./api";
+import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import type { Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
   loading: boolean;
   user: User | null;
+  /** The club the app is showing. */
   membership: Membership | null;
-  setMembership: (m: Membership | null) => void;
+  /** Every club you're an admin of. */
+  memberships: Membership[];
+  /** Shows another of your clubs; remembered on your record. Works offline. */
+  switchClub: (clubId: string) => void;
   error: string | null;
 }
 
+const NO_CLUBS: Memberships = { current: null, all: [] };
+
+/** Your membership of a tournament's club, whichever club is current. */
+export const membershipFor = (s: Pick<Session, "memberships">, clubId: string | undefined): Membership | null =>
+  s.memberships.find((m) => m.clubId === clubId) ?? null;
+
 export function useSession(): Session {
   const [user, setUser] = useState<User | null>(null);
-  const [membership, setMembership] = useState<Membership | null>(null);
+  const [clubs, setClubs] = useState<Memberships>(NO_CLUBS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,11 +34,11 @@ export function useSession(): Session {
     getRedirectResult(auth).catch((e) => setError(friendlyAuthError(e)));
     return onAuthStateChanged(auth, async (u) => {
       setUser(u);
-      setMembership(null);
+      setClubs(NO_CLUBS);
       if (!u) { setLoading(false); return; }
       setLoading(true);
       try {
-        setMembership((await loadMemberships(u)).current);
+        setClubs(await loadMemberships(u));
         setError(null);
       } catch (e) {
         console.error(e);
@@ -39,7 +49,12 @@ export function useSession(): Session {
     });
   }, []);
 
-  return { loading, user, membership, setMembership, error };
+  const switchClub = useCallback((clubId: string) => {
+    setClubs((c) => ({ ...c, current: c.all.find((m) => m.clubId === clubId) ?? c.current }));
+    if (user) saveCurrentClub(user.uid, clubId).catch((e) => console.error(e));
+  }, [user]);
+
+  return { loading, user, membership: clubs.current, memberships: clubs.all, switchClub, error };
 }
 
 export function friendlyAuthError(e: any): string {
@@ -193,7 +208,8 @@ export function useOnline() {
 /** Live: true for the owner; for an admin, while their moneyAccess record exists. null while checking. */
 export function useMoneyAccess(m: Membership | null, uid: string | undefined): boolean | null {
   const [allowed, setAllowed] = useState<{ key: string; yes: boolean } | null>(null);
-  const clubId = m?.clubId, owner = m?.role === "owner";
+  // Clubs without Finances have no money at all (the rules refuse it too).
+  const clubId = m?.finances ? m.clubId : undefined, owner = m?.role === "owner";
   const key = `${clubId}/${uid}`;
   useEffect(() => {
     if (!clubId || !uid || owner) return;

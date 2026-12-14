@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { useCanSeeMoney, useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
+import { membershipFor, useCanSeeMoney, useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
 import {
   addPlayer, clearScores, deleteTournament, resetTeams, saveScore, saveTeamPlayers, saveTiebreak, setFormat, updateTournament,
 } from "../data/api";
@@ -28,9 +28,11 @@ export default function TournamentPage() {
   const labels = useMemo(() => teamLabels(data.teams, teamPlayers.players), [data.teams, teamPlayers.players]);
 
   const t = data.tournament;
-  const isAdmin = Boolean(t && s.membership && s.membership.clubId === t.clubId);
-  // Money is private: only the owner and the admins the owner allows ever get the tab.
-  const canMoney = useCanSeeMoney(s.membership, s.user?.uid) && isAdmin;
+  // You edit a tournament if you're an admin of its club, whichever of your clubs is current.
+  const tm = membershipFor(s, t?.clubId);
+  const isAdmin = Boolean(t && tm);
+  // Money is private: only the owner and the admins the owner allows ever get the tab, in clubs with Finances.
+  const canMoney = useCanSeeMoney(tm, s.user?.uid) && isAdmin;
 
   if (data.loading || teamPlayers.loading) return <div className="center muted">Loading tournament…</div>;
   if (data.notFound || !t) {

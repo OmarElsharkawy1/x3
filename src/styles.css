@@ -89,6 +89,16 @@ h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
 .acct-who .sub { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .acct-label { font: 700 11px var(--display); letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .acct-panel .seg { display: flex; width: 100%; }
+.acct-clubs { display: grid; gap: 6px; width: 100%; }
+.acct-club {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg);
+  font: inherit; text-align: left; cursor: pointer;
+}
+.acct-club[aria-pressed="true"] { border-color: var(--gold); font-weight: 700; }
+.acct-club .tick { width: 1em; flex: none; color: var(--gold); font-weight: 700; }
+.acct-club .club-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.acct-club .club-role { font-size: 13px; font-weight: 400; color: var(--muted); }
 .acct-panel .seg button { flex: 1; min-height: 44px; padding: 0 8px; }
 .acct-signout {
   min-height: 48px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none;
