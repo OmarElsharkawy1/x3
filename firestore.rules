@@ -63,9 +63,13 @@ service cloud.firestore {
         return isAdmin(clubId)
           && get(/databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid)).data.role == "owner";
       }
+      // Only clubs with Finances switched on (set by hand: SH-Court) have money at all.
+      function hasFinances() {
+        return get(/databases/$(database)/documents/clubs/$(clubId)).data.get("finances", false) == true;
+      }
       function canSeeMoney() {
-        return isOwner() || (isAdmin(clubId)
-          && exists(/databases/$(database)/documents/clubs/$(clubId)/moneyAccess/$(request.auth.uid)));
+        return hasFinances() && (isOwner() || (isAdmin(clubId)
+          && exists(/databases/$(database)/documents/clubs/$(clubId)/moneyAccess/$(request.auth.uid))));
       }
       match /moneyAccess/{uid} {
         allow read: if canSeeMoney() || (signedIn() && uid == request.auth.uid);

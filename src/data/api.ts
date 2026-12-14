@@ -29,6 +29,7 @@ import {
 } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { buildMatches, GROUPS } from "../lib/schedule";
+import { clubIdsOf } from "../lib/clubs";
 import { checkName, nameKey, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { MoneyNight, MoneyRules } from "../lib/money";
@@ -62,46 +63,74 @@ export interface Membership {
   clubId: string;
   clubName: string;
   role: "owner" | "admin";
+  /** The club keeps Finances (SH-Court). Without it there are no money screens, and the rules refuse money. */
+  finances: boolean;
+}
+
+/** Every club you're an admin of, and the one the app opens on. */
+export interface Memberships {
+  current: Membership | null;
+  all: Membership[];
+}
+
+/** Your membership of one club, or null when its admin record is gone. */
+async function membershipIn(clubId: string, uid: string): Promise<Membership | null> {
+  const adminSnap = await getDoc(doc(db, "clubs", clubId, "admins", uid));
+  if (!adminSnap.exists()) return null;
+  const club = (await getDoc(doc(db, "clubs", clubId))).data();
+  return { clubId, clubName: club?.name ?? "My club", role: adminSnap.data().role, finances: club?.finances === true };
 }
 
 /**
- * Called after sign-in. Records the user, then finds their club:
- * 1) the club saved on their user record, or
- * 2) a pending invite for their email, which makes them an admin.
+ * Called after sign-in. Records the user, then finds their clubs:
+ * 1) the clubs listed on their user record that still have their admin record, and
+ * 2) a pending invite for their email, which adds that club and opens on it.
+ * Clubs they were removed from drop off the record.
  */
-export async function loadMembership(user: User): Promise<Membership | null> {
+export async function loadMemberships(user: User): Promise<Memberships> {
   const userRef = doc(db, "users", user.uid);
   const userSnap = await getDoc(userRef);
   const base = { displayName: user.displayName ?? "", email: (user.email ?? "").toLowerCase(), photoUrl: user.photoURL ?? "" };
   if (!userSnap.exists()) await setDoc(userRef, { ...base, createdAt: serverTimestamp() });
   else await updateDoc(userRef, base);
 
-  const clubId = userSnap.data()?.clubId as string | undefined;
-  if (clubId) {
-    const adminSnap = await getDoc(doc(db, "clubs", clubId, "admins", user.uid));
-    if (adminSnap.exists()) {
-      const club = await getDoc(doc(db, "clubs", clubId));
-      return { clubId, clubName: club.data()?.name ?? "My club", role: adminSnap.data().role };
-    }
-  }
+  const stored = userSnap.data() as { clubId?: string | null; clubIds?: string[] } | undefined;
+  const found = await Promise.all(clubIdsOf(stored).map((id) => membershipIn(id, user.uid)));
+  const all = found.filter((m): m is Membership => m !== null);
+  let current = all.find((m) => m.clubId === stored?.clubId) ?? all[0] ?? null;
+
   const email = (user.email ?? "").toLowerCase();
   if (email) {
     const invite = await getDoc(doc(db, "invites", email));
-    if (invite.exists()) {
-      const { clubId: inviteClub, role } = invite.data() as { clubId: string; role: "admin" };
+    const inv = invite.data() as { clubId: string; role: "admin" } | undefined;
+    if (inv && !all.some((m) => m.clubId === inv.clubId)) {
       const batch = writeBatch(db);
-      batch.set(doc(db, "clubs", inviteClub, "admins", user.uid), {
-        role, email, displayName: user.displayName ?? "", addedAt: serverTimestamp(),
+      batch.set(doc(db, "clubs", inv.clubId, "admins", user.uid), {
+        role: inv.role, email, displayName: user.displayName ?? "", addedAt: serverTimestamp(),
       });
-      batch.update(userRef, { clubId: inviteClub });
+      batch.update(userRef, { clubId: inv.clubId, clubIds: [...all.map((m) => m.clubId), inv.clubId] });
       batch.delete(doc(db, "invites", email));
       await batch.commit();
-      const club = await getDoc(doc(db, "clubs", inviteClub));
-      return { clubId: inviteClub, clubName: club.data()?.name ?? "My club", role };
+      const joined = await membershipIn(inv.clubId, user.uid);
+      if (joined) {
+        all.push(joined);
+        current = joined;
+      }
+      return { current, all };
     }
   }
-  return null;
+
+  // Keep the record in step with what was found.
+  const ids = all.map((m) => m.clubId);
+  const currentId = current?.clubId ?? null;
+  if (JSON.stringify(stored?.clubIds ?? null) !== JSON.stringify(ids) || (stored?.clubId ?? null) !== currentId) {
+    await updateDoc(userRef, { clubId: currentId, clubIds: ids });
+  }
+  return { current, all };
 }
+
+/** Makes `clubId` the club the app opens on, on every device. The app doesn't wait for it, so it works offline. */
+export const switchClub = (uid: string, clubId: string) => updateDoc(doc(db, "users", uid), { clubId });
 
 /** Not offered in the app: firestore.rules refuse new clubs (invite-only). Kept for a future second club. */
 export async function createClub(user: User, name: string): Promise<Membership> {
@@ -111,9 +140,9 @@ export async function createClub(user: User, name: string): Promise<Membership> 
   batch.set(doc(db, "clubs", clubRef.id, "admins", user.uid), {
     role: "owner", email: (user.email ?? "").toLowerCase(), displayName: user.displayName ?? "", addedAt: serverTimestamp(),
   });
-  batch.update(doc(db, "users", user.uid), { clubId: clubRef.id });
+  batch.update(doc(db, "users", user.uid), { clubId: clubRef.id, clubIds: arrayUnion(clubRef.id) });
   await batch.commit();
-  return { clubId: clubRef.id, clubName: name, role: "owner" };
+  return { clubId: clubRef.id, clubName: name, role: "owner", finances: false };
 }
 
 export async function inviteAdmin(clubId: string, email: string, invitedBy: string) {

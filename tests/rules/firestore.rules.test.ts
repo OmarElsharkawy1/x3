@@ -99,7 +99,7 @@ async function startClub(p: Person, name = "X3 Padel"): Promise<string> {
     await setDoc(doc(db, "users", p.uid), { clubId, email: p.email.toLowerCase(), displayName: p.displayName });
   });
   as(p);
-  expect(await api.loadMembership(user(p))).toEqual({ clubId, clubName: name, role: "owner" });
+  expect((await api.loadMemberships(user(p))).current).toEqual({ clubId, clubName: name, role: "owner", finances: false });
   return clubId;
 }
 /** Owner invites `p`, then `p` signs in and becomes an admin. */
@@ -107,7 +107,7 @@ async function addAdmin(owner: Person, clubId: string, p: Person) {
   as(owner);
   await api.inviteAdmin(clubId, p.email, owner.uid);
   as(p);
-  const m = await api.loadMembership(user(p));
+  const m = (await api.loadMemberships(user(p))).current;
   expect(m).toMatchObject({ clubId, role: "admin" });
 }
 const newTournament = (teamsPerGroup: 4 | 5) => ({
@@ -132,14 +132,14 @@ async function loadMatch(db: Firestore, tid: string, id: string): Promise<Match>
 describe("user records", () => {
   it("first sign-in creates your record and later sign-ins update it", async () => {
     as(OMAR);
-    await assertSucceeds(api.loadMembership(user(OMAR)));
-    await assertSucceeds(api.loadMembership(user(OMAR)));
+    await assertSucceeds(api.loadMemberships(user(OMAR)));
+    await assertSucceeds(api.loadMemberships(user(OMAR)));
     expect(await peek("users/omar")).toMatchObject({ email: "omar@example.com" });
   });
 
   it("nobody else can read or write your record", async () => {
     as(OMAR);
-    await api.loadMembership(user(OMAR));
+    await api.loadMemberships(user(OMAR));
     const eve = as(EVE);
     await assertFails(getDoc(doc(eve, "users/omar")));
     await assertFails(setDoc(doc(eve, "users/omar"), { clubId: "x" }));
@@ -151,7 +151,7 @@ describe("clubs and the owner", () => {
   it("nobody can start a new club from the app, not even an existing owner (invite-only)", async () => {
     await startClub(OMAR);
     as(EVE);
-    expect(await api.loadMembership(user(EVE))).toBeNull(); // signed in, but nothing to manage
+    expect((await api.loadMemberships(user(EVE))).current).toBeNull(); // signed in, but nothing to manage
     await assertFails(api.createClub(user(EVE), "Eve's club"));
     as(OMAR);
     await assertFails(api.createClub(user(OMAR), "Second club"));
@@ -199,11 +199,11 @@ describe("admin invites", () => {
     expect(await peek("invites/sara@example.com")).toMatchObject({ clubId, role: "admin" });
 
     as(SARA);
-    expect(await api.loadMembership(user(SARA))).toEqual({ clubId, clubName: "X3 Padel", role: "admin" });
+    expect((await api.loadMemberships(user(SARA))).current).toEqual({ clubId, clubName: "X3 Padel", role: "admin", finances: false });
     expect(await peek("invites/sara@example.com")).toBeUndefined();
     expect(await peek(`clubs/${clubId}/admins/sara`)).toMatchObject({ role: "admin" });
     // Next sign-in finds the club through the user record.
-    expect(await api.loadMembership(user(SARA))).toEqual({ clubId, clubName: "X3 Padel", role: "admin" });
+    expect((await api.loadMemberships(user(SARA))).current).toEqual({ clubId, clubName: "X3 Padel", role: "admin", finances: false });
   });
 
   it("people outside the club can't invite to it", async () => {
@@ -288,7 +288,7 @@ describe("removing admins", () => {
     as(OMAR);
     await api.removeAdmin(clubId, "sara");
     as(SARA);
-    expect(await api.loadMembership(user(SARA))).toBeNull();
+    expect((await api.loadMemberships(user(SARA))).current).toBeNull();
   });
 
   it("a removed admin who is invited again gets back in", async () => {
@@ -682,6 +682,93 @@ describe("players", () => {
   });
 });
 
+describe("several clubs", () => {
+  const KARIM: Person = { uid: "karim", email: "karim@example.com", displayName: "Karim" };
+  /** A second club made by hand (the way SH-Padel is), with Omar as owner and listed on his record. */
+  async function secondClubForOmar(c1: string) {
+    const c2 = "club-padel";
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore() as unknown as Firestore;
+      await setDoc(doc(db, "clubs", c2), { name: "SH-Padel", ownerUid: "omar" });
+      await setDoc(doc(db, "clubs", c2, "admins", "omar"), { role: "owner", email: OMAR.email, displayName: "Omar" });
+      await updateDoc(doc(db, "users", "omar"), { clubIds: [c1, c2] });
+    });
+    return c2;
+  }
+
+  it("an admin of one club accepts an invite to another and keeps both", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    await addAdmin(OMAR, c1, SARA);
+    const c2 = await startClub(KARIM, "SH-Padel");
+    as(KARIM);
+    await api.inviteAdmin(c2, SARA.email, KARIM.uid);
+    as(SARA);
+    const r = await api.loadMemberships(user(SARA));
+    expect(r.current).toEqual({ clubId: c2, clubName: "SH-Padel", role: "admin", finances: false });
+    expect(r.all.map((m) => m.clubId)).toEqual([c1, c2]);
+    expect(await peek("users/sara")).toMatchObject({ clubId: c2, clubIds: [c1, c2] });
+    expect(await peek("invites/sara@example.com")).toBeUndefined();
+    // The next sign-in keeps both and stays on the club joined last.
+    const again = await api.loadMemberships(user(SARA));
+    expect(again.current?.clubId).toBe(c2);
+    expect(again.all).toHaveLength(2);
+  });
+
+  it("a club you were removed from drops off your list", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    await addAdmin(OMAR, c1, SARA);
+    const c2 = await startClub(KARIM, "SH-Padel");
+    as(KARIM);
+    await api.inviteAdmin(c2, SARA.email, KARIM.uid);
+    as(SARA);
+    await api.loadMemberships(user(SARA));
+    as(KARIM);
+    await api.removeAdmin(c2, "sara");
+    as(SARA);
+    const r = await api.loadMemberships(user(SARA));
+    expect(r.current).toEqual({ clubId: c1, clubName: "SH-Court", role: "admin", finances: false });
+    expect(r.all).toHaveLength(1);
+    expect(await peek("users/sara")).toMatchObject({ clubId: c1, clubIds: [c1] });
+  });
+
+  it("a club listed without an admin record gives nothing", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore() as unknown as Firestore, "users", "eve"), { clubId: c1, clubIds: [c1], email: EVE.email });
+    });
+    const eve = as(EVE);
+    expect(await api.loadMemberships(user(EVE))).toEqual({ current: null, all: [] });
+    await assertFails(getDoc(doc(eve, "clubs", c1)));
+    await assertFails(getDocs(collection(eve, "clubs", c1, "admins")));
+  });
+
+  it("no money in a club without Finances, owner included", async () => {
+    const c = await startClub(OMAR, "SH-Padel");
+    const omar = as(OMAR);
+    const tid = await api.createTournament(c, OMAR.uid, newTournament(4));
+    const t = { id: tid, name: "Night", date: "2026-12-12" };
+    const blank = { fee: 300, paid: [] as string[], courts: 0, snacks: 0, other: 0, split: [{ to: "fund", name: "Tournament fund", pct: 100 }] };
+    await assertFails(api.saveMoneyNight(c, t, { courts: 500 }, OMAR.uid, blank));
+    await assertFails(getDoc(doc(omar, `clubs/${c}/money/${tid}`)));
+    await assertFails(getDoc(doc(omar, `clubs/${c}/moneySettings/rules`)));
+  });
+
+  it("switching club saves it on your record; both clubs stay listed", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    const c2 = await secondClubForOmar(c1);
+    as(OMAR);
+    let r = await api.loadMemberships(user(OMAR));
+    expect(r.current?.clubId).toBe(c1);
+    expect(r.all.map((m) => m.clubName)).toEqual(["SH-Court", "SH-Padel"]);
+    await assertSucceeds(api.switchClub(OMAR.uid, c2));
+    r = await api.loadMemberships(user(OMAR));
+    expect(r.current).toEqual({ clubId: c2, clubName: "SH-Padel", role: "owner", finances: false });
+    expect(r.all).toHaveLength(2);
+    as(EVE);
+    await assertFails(api.switchClub(OMAR.uid, c1)); // someone else's record
+  });
+});
+
 describe("money", () => {
   const KARIM: Person = { uid: "karim", email: "karim@example.com", displayName: "Karim" };
   const FUND100 = [{ to: "fund", name: "Tournament fund", pct: 100 }];
@@ -692,6 +779,9 @@ describe("money", () => {
   /** Omar owns the club; Sara and Eve are admins. Nobody but Omar can see money yet. */
   async function club() {
     const clubId = await startClub(OMAR);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "clubs", clubId), { finances: true });
+    });
     await addAdmin(OMAR, clubId, SARA);
     await addAdmin(OMAR, clubId, EVE);
     as(OMAR);

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
 import { collection, doc, documentId, getDocs, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
-import { loadMembership, type Membership } from "./api";
+import { loadMemberships, type Membership } from "./api";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import type { Match, Player, Team, Tournament } from "../lib/types";
 
@@ -28,7 +28,7 @@ export function useSession(): Session {
       if (!u) { setLoading(false); return; }
       setLoading(true);
       try {
-        setMembership(await loadMembership(u));
+        setMembership((await loadMemberships(u)).current);
         setError(null);
       } catch (e) {
         console.error(e);
