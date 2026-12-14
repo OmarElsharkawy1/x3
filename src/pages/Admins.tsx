@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { useClubAdmins } from "../data/hooks";
-import { cancelInvite, inviteAdmin, removeAdmin } from "../data/api";
+import { useClubAdmins, useMoneyAccessIds } from "../data/hooks";
+import { cancelInvite, grantMoney, inviteAdmin, removeAdmin, revokeMoney } from "../data/api";
 
 export default function Admins() {
   const s = useSessionContext();
@@ -10,10 +10,20 @@ export default function Admins() {
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [confirmUid, setConfirmUid] = useState<string | null>(null);
+  const isOwner = s.membership?.role === "owner";
+  // Only the owner reads the money switches (the rules refuse anyone else who can't see money).
+  const moneyIds = useMoneyAccessIds(isOwner ? s.membership?.clubId : undefined);
+  const [moneyErr, setMoneyErr] = useState(false);
 
   if (s.loading) return <div className="center muted">Loading…</div>;
   if (!s.user || !s.membership) return <Navigate to="/" replace />;
-  const isOwner = s.membership.role === "owner";
+
+  const setMoney = (a: { uid: string; displayName: string; email: string }, on: boolean) => {
+    setMoneyErr(false);
+    const clubId = s.membership!.clubId;
+    (on ? grantMoney(clubId, { uid: a.uid, displayName: a.displayName || a.email, email: a.email }) : revokeMoney(clubId, a.uid))
+      .catch(() => setMoneyErr(true));
+  };
 
   return (
     <div className="stack" style={{ maxWidth: 620 }}>
@@ -23,8 +33,10 @@ export default function Admins() {
       </div>
       <div className="card stack">
         <h2>Current admins</h2>
+        {moneyErr && <div className="banner err" role="alert">Couldn't change money access. Check your connection and try again.</div>}
         {admins.map((a) => (
-          <div key={a.uid} className="row" style={{ justifyContent: "space-between" }}>
+          <div key={a.uid} className="admin-row">
+          <div className="row" style={{ justifyContent: "space-between" }}>
             <div>
               <b>{a.displayName || a.email}</b>{a.uid === s.user!.uid && <span className="muted"> (you)</span>}
               <div className="muted small">{a.email}</div>
@@ -39,7 +51,16 @@ export default function Admins() {
                   </span>)}
             </div>
           </div>
+          {isOwner && a.role !== "owner" && (
+            <label className="switch">
+              <input type="checkbox" checked={moneyIds.has(a.uid)} onChange={(e) => setMoney(a, e.target.checked)}
+                aria-label={`${a.displayName || a.email} can see money`} />
+              <span>Can see money</span>
+            </label>
+          )}
+          </div>
         ))}
+        {isOwner && <p className="muted small">Money is private: only you and the admins you switch on see each night's fees, expenses and profit.</p>}
       </div>
 
       <form className="card stack" onSubmit={async (e) => {

@@ -284,5 +284,28 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 }
 .confirm { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); }
 
+/* Money (Money tab, Finances page, the owner's switch on Admins) */
+.err-text { font-size: 13px; color: var(--danger); }
+.admin-row { display: grid; gap: 6px; }
+.admin-row + .admin-row { padding-top: 10px; border-top: 1px solid var(--line); }
+.switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.switch input, .paidrow input { width: 22px; height: 22px; accent-color: var(--gold); flex: none; margin: 0; }
+.money-sum { font-weight: 600; }
+.paidlist { display: grid; }
+.paidrow { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.paidrow:first-child { border-top: 0; }
+.paidrow .who, .split-row .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.money-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.money-grid input { width: 100%; min-width: 0; }
+.money-profit { display: flex; align-items: baseline; gap: 8px; font: 700 18px var(--display); }
+.money-profit b { font-size: 26px; }
+.money-profit.loss b, .money-profit.loss > span:first-child { color: var(--danger); }
+.split-list { display: grid; gap: 4px; }
+.split-row { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+.split-edit-row { display: grid; grid-template-columns: minmax(0, 1fr) 76px auto; gap: 8px; align-items: center; }
+.split-edit-row select { width: 100%; min-width: 0; }
+.pct { display: flex; align-items: center; gap: 4px; }
+.pct input { width: 100%; min-width: 0; text-align: right; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

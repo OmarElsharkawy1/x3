@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
+import { useCanSeeMoney, useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
 import {
   addPlayer, clearScores, deleteTournament, resetTeams, saveScore, saveTeamPlayers, saveTiebreak, setFormat, updateTournament,
 } from "../data/api";
@@ -11,14 +11,17 @@ import { renderScheduleImage, shareOrDownload } from "../lib/exportImage";
 import { fromTeams, labelFor, teamLabels, toPlayerIds, type SeatPlayers, type TeamLabel } from "../lib/teamPlayers";
 import type { Match, Team, TeamsPerGroup, Tournament } from "../lib/types";
 import TeamPlayersFields from "../components/TeamPlayersFields";
+import MoneyTab from "./MoneyTab";
 
-type Tab = "matches" | "standings" | "teams";
+type Tab = "matches" | "standings" | "teams" | "money";
+const TABS: Tab[] = ["matches", "standings", "teams", "money"];
+const TAB_NAMES: Record<Tab, string> = { matches: "Matches", standings: "Standings", teams: "Teams", money: "Money" };
 
 export default function TournamentPage() {
   const { id } = useParams();
   const s = useSessionContext();
   const data = useTournament(id);
-  const [tab, setTab] = useState<Tab>(() => (["matches", "standings", "teams"].includes(location.hash.slice(1)) ? location.hash.slice(1) as Tab : "matches"));
+  const [tab, setTab] = useState<Tab>(() => (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) as Tab : "matches"));
   const [toast, setToast] = useState<string | null>(null);
 
   const teamPlayers = useTeamPlayers(data.teams);
@@ -26,6 +29,8 @@ export default function TournamentPage() {
 
   const t = data.tournament;
   const isAdmin = Boolean(t && s.membership && s.membership.clubId === t.clubId);
+  // Money is private: only the owner and the admins the owner allows ever get the tab.
+  const canMoney = useCanSeeMoney(s.membership, s.user?.uid) && isAdmin;
 
   if (data.loading || teamPlayers.loading) return <div className="center muted">Loading tournament…</div>;
   if (data.notFound || !t) {
@@ -39,21 +44,22 @@ export default function TournamentPage() {
   }
 
   const go = (x: Tab) => { setTab(x); history.replaceState(null, "", `#${x}`); };
+  const tabs = canMoney ? TABS : TABS.filter((x) => x !== "money");
+  const shown: Tab = tabs.includes(tab) ? tab : "matches";
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
   return (
     <>
       <Header t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} flash={flash} />
       <div className="tabs" role="tablist">
-        {(["matches", "standings", "teams"] as Tab[]).map((x) => (
-          <button key={x} role="tab" aria-selected={tab === x} onClick={() => go(x)}>
-            {x === "matches" ? "Matches" : x === "standings" ? "Standings" : "Teams"}
-          </button>
+        {tabs.map((x) => (
+          <button key={x} role="tab" aria-selected={shown === x} onClick={() => go(x)}>{TAB_NAMES[x]}</button>
         ))}
       </div>
-      {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} />}
-      {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
-      {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} flash={flash} />}
+      {shown === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} />}
+      {shown === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
+      {shown === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={s.user?.uid ?? ""} flash={flash} />}
+      {shown === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} />}
       {!isAdmin && (
         <p className="muted small">
           Scores update live. {s.user ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}

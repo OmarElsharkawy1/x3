@@ -3,6 +3,7 @@ import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth"
 import { collection, doc, documentId, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMembership, type Membership } from "./api";
+import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import type { Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
@@ -185,4 +186,71 @@ export function useOnline() {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   return online;
+}
+
+/* ---------------- Money (only for the owner and admins the owner allows) ---------------- */
+
+/** Live: the owner always; an admin while their moneyAccess record exists. */
+export function useCanSeeMoney(m: Membership | null, uid: string | undefined): boolean {
+  const [allowed, setAllowed] = useState(false);
+  const clubId = m?.clubId, owner = m?.role === "owner";
+  useEffect(() => {
+    setAllowed(false);
+    if (!clubId || !uid || owner) return;
+    return onSnapshot(doc(db, "clubs", clubId, "moneyAccess", uid), (d) => setAllowed(d.exists()), () => setAllowed(false));
+  }, [clubId, uid, owner]);
+  return Boolean(clubId && uid) && (owner || allowed);
+}
+
+/** The uids the owner has switched on. Readable only by people who can see money. */
+export function useMoneyAccessIds(clubId: string | undefined): Set<string> {
+  const [ids, setIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(collection(db, "clubs", clubId, "moneyAccess"), (s) => setIds(new Set(s.docs.map((d) => d.id))), () => setIds(new Set()));
+  }, [clubId]);
+  return ids;
+}
+
+/** Who can receive profit: the owner and the admins with money access. */
+export function useMoneyPeople(clubId: string | undefined): { to: string; name: string }[] {
+  const { admins } = useClubAdmins(clubId);
+  const access = useMoneyAccessIds(clubId);
+  return admins
+    .filter((a) => a.role === "owner" || access.has(a.uid))
+    .map((a) => ({ to: a.uid, name: a.displayName || a.email }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Every recorded night, newest first. null while loading. */
+export function useMoneyNights(clubId: string | undefined): MoneyNight[] | null {
+  const [list, setList] = useState<MoneyNight[] | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(query(collection(db, "clubs", clubId, "money"), orderBy("date", "desc")), (s) => {
+      setList(s.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: d.id, tournamentName: String(x.tournamentName ?? ""), date: String(x.date ?? ""),
+          fee: num(x.fee), paid: Array.isArray(x.paid) ? x.paid : [], courts: num(x.courts), snacks: num(x.snacks), other: num(x.other),
+          split: Array.isArray(x.split) ? (x.split as Split) : [],
+        };
+      }));
+    }, () => setList([]));
+  }, [clubId]);
+  return list;
+}
+
+/** The weekday profit rules; { rules: {} } when none are set yet. null while loading. */
+export function useMoneyRules(clubId: string | undefined): MoneyRules | null {
+  const [rules, setRules] = useState<MoneyRules | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(doc(db, "clubs", clubId, "moneySettings", "rules"),
+      (d) => setRules({ rules: (d.data()?.rules as MoneyRules["rules"]) ?? {} }),
+      () => setRules({ rules: {} }));
+  }, [clubId]);
+  return rules;
 }

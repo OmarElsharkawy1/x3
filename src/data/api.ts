@@ -158,6 +158,9 @@ export type MoneyNightPatch = Partial<Pick<MoneyNight, "fee" | "courts" | "snack
 export type MoneyNightCreate = Omit<MoneyNight, "id" | "tournamentName" | "date">;
 
 const moneyRef = (clubId: string, tid: string) => doc(db, "clubs", clubId, "money", tid);
+// A first write stores only the night's defaults (fee and split). Missing paid and expense fields
+// read as empty and 0, so two people starting the same night at once can't wipe each other's ticks.
+const defaults = (c?: MoneyNightCreate) => (c ? { fee: c.fee, split: c.split } : {});
 // The night's name and date are copied in, so Finances still shows a night whose tournament was deleted.
 const stamp = (t: MoneyNightKey, uid: string) =>
   ({ tournamentName: t.name, date: t.date, updatedBy: uid, updatedAt: serverTimestamp() });
@@ -165,16 +168,15 @@ const stamp = (t: MoneyNightKey, uid: string) =>
 export async function saveMoneyNight(
   clubId: string, t: MoneyNightKey, patch: MoneyNightPatch, uid: string, create?: MoneyNightCreate,
 ): Promise<void> {
-  await setDoc(moneyRef(clubId, t.id), { ...create, ...patch, ...stamp(t, uid) }, { merge: true });
+  await setDoc(moneyRef(clubId, t.id), { ...defaults(create), ...patch, ...stamp(t, uid) }, { merge: true });
 }
 
 /** Ticks or unticks one player. Each tick only adds or removes its own key, so two people ticking at once both count. */
 export async function setPaid(
   clubId: string, t: MoneyNightKey, key: string, paid: boolean, uid: string, create?: MoneyNightCreate,
 ): Promise<void> {
-  const { paid: _ignored, ...rest } = create ?? ({} as Partial<MoneyNightCreate>);
   await setDoc(moneyRef(clubId, t.id), {
-    ...rest, paid: paid ? arrayUnion(key) : arrayRemove(key), ...stamp(t, uid),
+    ...defaults(create), paid: paid ? arrayUnion(key) : arrayRemove(key), ...stamp(t, uid),
   }, { merge: true });
 }
 
