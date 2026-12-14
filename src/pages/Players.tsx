@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { useClubPlayers, useOnline } from "../data/hooks";
+import { membershipFor, useAllPlayers, useOnline } from "../data/hooks";
 import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
 import { checkName, nameKey, pickerOptions, tidyName } from "../lib/names";
 import { ServerTimeoutError } from "../lib/timeout";
@@ -16,10 +16,10 @@ const TrashIcon = () => (
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** The club's players (admins only): add, rename, delete. */
+/** The one player list every club shares (admins only): add, rename, and delete players your clubs added. */
 export default function Players() {
   const s = useSessionContext();
-  const players = useClubPlayers(s.membership?.clubId);
+  const players = useAllPlayers();
   const online = useOnline();
   const [newName, setNewName] = useState("");
   const [adding, setAdding] = useState(false);
@@ -63,7 +63,7 @@ export default function Players() {
     const problem = checkName(renaming.text);
     if (problem) { setRowMsg({ id: p.id, text: problem }); return; }
     try {
-      await renamePlayer(p, renaming.text);
+      await renamePlayer(p, renaming.text, clubId);
       setRenaming(null); setRowMsg(null); setOpenId(null);
     } catch (e) {
       if (e instanceof NameTakenError) setRowMsg({ id: p.id, text: `${nameOf(e.playerId, tidyName(renaming.text))} already has that name.` });
@@ -89,13 +89,13 @@ export default function Players() {
   return (
     <div className="stack" style={{ maxWidth: 620 }}>
       <div>
-        <div className="label">{s.membership.clubName}</div>
+        <div className="label">All clubs</div>
         <h1 style={{ fontSize: 26 }}>Players</h1>
       </div>
 
       <form className="card stack" onSubmit={(e) => { e.preventDefault(); add(); }}>
         <h2>Add a player</h2>
-        <p className="muted small">English letters, first and family name. Each name can be used once in the club.</p>
+        <p className="muted small">English letters, first and family name. Every club shares one list, so each name can be used once.</p>
         <label className="field"><span>Full name</span>
           <input id="newPlayer" type="text" value={newName} maxLength={60} placeholder="Omar Elsharkawy"
             autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
@@ -147,7 +147,7 @@ export default function Players() {
                   {openId === p.id && (
                     <div className="row">
                       <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name }); setConfirmDel(null); setRowMsg(null); }}>Rename</button>
-                      {p.ratedMatches === 0 && (confirmDel !== p.id
+                      {p.ratedMatches === 0 && membershipFor(s, p.clubId) && (confirmDel !== p.id
                         ? <button className="btn danger icon" type="button" aria-label={`Delete ${p.name}`} onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>
                             <TrashIcon />
                           </button>

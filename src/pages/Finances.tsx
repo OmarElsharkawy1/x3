@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useSessionContext } from "../session";
 import {
-  useClubPlayers, useClubTournaments, useMoneyAccess, useMoneyNights, useMoneyPeople, useMoneyRules, useTeamsOnce,
+  useAllPlayers, useClubTournaments, useMoneyAccess, useMoneyNights, useMoneyPeople, useMoneyRules, useTeamsOnce,
 } from "../data/hooks";
 import { saveMoneyRules } from "../data/api";
 import { FUND, FUND_NAME, payers, shares, summarize, totals, WEEKDAYS, type MoneyNight, type Split } from "../lib/money";
@@ -25,7 +25,7 @@ export default function Finances() {
 function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }) {
   const nights = useMoneyNights(clubId);
   const tournaments = useClubTournaments(clubId);
-  const players = useClubPlayers(clubId);
+  const players = useAllPlayers();
 
   // Nights whose tournament still exists; a deleted one keeps its totals but has no owed list or link.
   const live = useMemo(() => (tournaments ? new Map(tournaments.map((t) => [t.id, t])) : null), [tournaments]);

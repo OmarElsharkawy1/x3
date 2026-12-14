@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { membershipFor, useCanSeeMoney, useClubPlayers, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
+import { membershipFor, useAllPlayers, useCanSeeMoney, useOnline, useTeamPlayers, useTournament } from "../data/hooks";
 import {
   addPlayer, clearScores, deleteTournament, resetTeams, saveScore, saveTeamPlayers, saveTiebreak, setFormat, updateTournament,
 } from "../data/api";
@@ -336,7 +336,7 @@ function TeamsTab({ t, teams, matches, labels, isAdmin, uid, flash }: {
   const [editing, setEditing] = useState(false);
   const [seats, setSeats] = useState<SeatPlayers>({});
   const [hints, setHints] = useState<Record<string, string>>({});
-  const clubPlayers = useClubPlayers(isAdmin ? t.clubId : undefined);
+  const clubPlayers = useAllPlayers(isAdmin);
   const online = useOnline();
   const [confirm, setConfirm] = useState<null | "format" | "clear" | "reset">(null);
   const [wantN, setWantN] = useState<TeamsPerGroup>(n);

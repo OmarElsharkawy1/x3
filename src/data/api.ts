@@ -230,7 +230,8 @@ export class PlayerOnTeamError extends Error {
   }
 }
 
-const nameLock = (clubId: string, key: string) => doc(db, "clubs", clubId, "playerNames", key);
+/** One list for every club: a name is unique across all clubs. */
+const nameLock = (key: string) => doc(db, "playerNames", key);
 
 /** Valid, tidied name, or throws the message to show. */
 function validName(raw: string): string {
@@ -274,11 +275,11 @@ async function commitWithLock(batch: ReturnType<typeof writeBatch>, lock: Docume
   }
 }
 
-/** Adds a player to the club. Needs a connection: it checks the name on the server. */
+/** Adds a player to the one list, as added by `clubId`. Needs a connection: it checks the name on the server. */
 export async function addPlayer(clubId: string, uid: string, rawName: string): Promise<Player> {
   const name = validName(rawName);
   const key = nameKey(name);
-  const lock = nameLock(clubId, key);
+  const lock = nameLock(key);
   await ensureFree(lock);
   const ref = doc(collection(db, "players"));
   const player: Omit<Player, "id"> = { name, nameKey: key, clubId, rating: 1000, ratedMatches: 0, uid: null, createdBy: uid };
@@ -289,26 +290,29 @@ export async function addPlayer(clubId: string, uid: string, rawName: string): P
   return { id: ref.id, ...player };
 }
 
-/** Renames a player, keeping their ID, history and rating. Frees the old name. */
-export async function renamePlayer(p: Player, rawName: string): Promise<Player> {
+/**
+ * Renames a player, keeping their ID, history and rating. Frees the old name.
+ * Any club's admins can rename: `clubId` is the club you're renaming in.
+ */
+export async function renamePlayer(p: Player, rawName: string, clubId: string): Promise<Player> {
   const name = validName(rawName);
   const key = nameKey(name);
   const ref = doc(db, "players", p.id);
   if (key === p.nameKey) {
-    await updateDoc(ref, { name });
+    await updateDoc(ref, { name, editedInClub: clubId });
     return { ...p, name };
   }
-  const lock = nameLock(p.clubId, key);
+  const lock = nameLock(key);
   await ensureFree(lock);
   const batch = writeBatch(db);
-  batch.delete(nameLock(p.clubId, p.nameKey));
+  batch.delete(nameLock(p.nameKey));
   batch.set(lock, { playerId: p.id });
-  batch.update(ref, { name, nameKey: key });
+  batch.update(ref, { name, nameKey: key, editedInClub: clubId });
   await commitWithLock(batch, lock);
   return { ...p, name, nameKey: key };
 }
 
-/** Deletes a player who isn't on any team. The rules also require 0 rated matches. */
+/** Deletes a player who isn't on any team. Only the club that added them; the rules also require 0 rated matches. */
 export async function deletePlayer(p: Player): Promise<void> {
   const onTeam = await fromServer(getDocsFromServer(
     query(collectionGroup(db, "teams"), where("playerIds", "array-contains", p.id), limit(1)),
@@ -318,7 +322,7 @@ export async function deletePlayer(p: Player): Promise<void> {
     throw new PlayerOnTeamError(t.data()?.name ?? "a tournament", t.data()?.date ?? "");
   }
   const batch = writeBatch(db);
-  batch.delete(nameLock(p.clubId, p.nameKey));
+  batch.delete(nameLock(p.nameKey));
   batch.delete(doc(db, "players", p.id));
   await batch.commit();
 }

@@ -11,9 +11,16 @@ service cloud.firestore {
     function tournamentClub(tid) {
       return get(/databases/$(database)/documents/tournaments/$(tid)).data.clubId;
     }
-    // A player's name is unique within a club: its lock is clubs/{clubId}/playerNames/{nameKey}.
-    function nameLockedBy(clubId, key, playerId) {
-      return getAfter(/databases/$(database)/documents/clubs/$(clubId)/playerNames/$(key)).data.playerId == playerId;
+    // One player list for every club. A name is unique across all clubs: its lock is playerNames/{nameKey}.
+    function nameLockedBy(key, playerId) {
+      return getAfter(/databases/$(database)/documents/playerNames/$(key)).data.playerId == playerId;
+    }
+    function playerAfter(playerId) {
+      return getAfter(/databases/$(database)/documents/players/$(playerId)).data;
+    }
+    // Any club's admins add and rename players: a rename names the club it's made in (editedInClub).
+    function canEditPlayer(p) {
+      return isAdmin(p.clubId) || isAdmin(p.get("editedInClub", "none"));
     }
     // English letters only, and the key is the name in lower case without spaces or punctuation
     // (the same rule as nameKey() in src/lib/names.ts).
@@ -86,16 +93,6 @@ service cloud.firestore {
 
       // Name locks: one per player name in this club. Creating an existing lock
       // counts as an update, which nobody may do, so a name can't be taken twice.
-      match /playerNames/{nameKey} {
-        allow read: if isAdmin(clubId);
-        allow create: if isAdmin(clubId)
-          && getAfter(/databases/$(database)/documents/players/$(request.resource.data.playerId)).data.nameKey == nameKey
-          && getAfter(/databases/$(database)/documents/players/$(request.resource.data.playerId)).data.clubId == clubId;
-        // Freed only by renaming or deleting its player in the same batch.
-        allow delete: if isAdmin(clubId) && (
-          !existsAfter(/databases/$(database)/documents/players/$(resource.data.playerId))
-          || getAfter(/databases/$(database)/documents/players/$(resource.data.playerId)).data.nameKey != nameKey);
-      }
     }
 
     // Pending admin invites, keyed by lower-case email.
@@ -112,16 +109,33 @@ service cloud.firestore {
     }
 
     // One global player list (the roadmap's shape). Public: rankings are shared by link.
+    // The name locks. Signed-in people check a name before adding; guests can't list them.
+    match /playerNames/{nameKey} {
+      allow read: if signedIn();
+      // Written with its player in the same batch.
+      allow create: if signedIn() && playerAfter(request.resource.data.playerId).nameKey == nameKey
+        && canEditPlayer(playerAfter(request.resource.data.playerId));
+      // Freed only by deleting its player (the club that added it) or renaming it, in the same batch.
+      allow delete: if signedIn() && (
+        (!existsAfter(/databases/$(database)/documents/players/$(resource.data.playerId))
+          && isAdmin(get(/databases/$(database)/documents/players/$(resource.data.playerId)).data.clubId))
+        || (existsAfter(/databases/$(database)/documents/players/$(resource.data.playerId))
+          && playerAfter(resource.data.playerId).nameKey != nameKey
+          && canEditPlayer(playerAfter(resource.data.playerId))));
+    }
+
+    // One list for every club. clubId is the club that added the player; only its admins delete them.
     match /players/{playerId} {
       allow read: if true;
       allow create: if isAdmin(request.resource.data.clubId) && validName(request.resource.data)
         && request.resource.data.rating == 1000 && request.resource.data.ratedMatches == 0
         && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid
-        && nameLockedBy(request.resource.data.clubId, request.resource.data.nameKey, playerId);
-      allow update: if isAdmin(resource.data.clubId)
+        && nameLockedBy(request.resource.data.nameKey, playerId);
+      // The writer is an admin of the club that added the player, or of the club the edit names.
+      allow update: if canEditPlayer(request.resource.data)
         && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
         && (request.resource.data.nameKey == resource.data.nameKey
-            || nameLockedBy(resource.data.clubId, request.resource.data.nameKey, playerId));
+            || nameLockedBy(request.resource.data.nameKey, playerId));
       allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0;
     }
 

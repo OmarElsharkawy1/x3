@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { addPlayer, createTournament } from "../data/api";
-import { useClubPlayers, useOnline } from "../data/hooks";
+import { useAllPlayers, useOnline } from "../data/hooks";
 import { endTime } from "../lib/schedule";
 import { toPlayerIds, type SeatPlayers } from "../lib/teamPlayers";
 import type { TeamsPerGroup } from "../lib/types";
@@ -19,7 +19,7 @@ export default function NewTournament() {
   const [matchMinutes, setMinutes] = useState(20);
   const [n, setN] = useState<TeamsPerGroup>(4);
   const [seats, setSeats] = useState<SeatPlayers>({});
-  const players = useClubPlayers(s.membership?.clubId);
+  const players = useAllPlayers();
   const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

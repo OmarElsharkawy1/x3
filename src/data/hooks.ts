@@ -156,20 +156,19 @@ export function useClubTournaments(clubId: string | undefined) {
   return list;
 }
 
-/** The club's players, live, sorted by name. null while loading. */
-export function useClubPlayers(clubId: string | undefined): Player[] | null {
+/** The one player list every club shares, live, sorted by name. null while loading (or when `on` is false). */
+export function useAllPlayers(on = true): Player[] | null {
   const [list, setList] = useState<Player[] | null>(null);
   useEffect(() => {
-    if (!clubId) { setList(null); return; }
-    const q = query(collection(db, "players"), where("clubId", "==", clubId));
-    return onSnapshot(q, (s) => {
+    if (!on) { setList(null); return; }
+    return onSnapshot(collection(db, "players"), (s) => {
       const players = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Player, "id">) }));
       setList(players.sort((a, b) => a.name.localeCompare(b.name)));
     }, (e) => {
       console.error(e);
       setList([]);
     });
-  }, [clubId]);
+  }, [on]);
   return list;
 }
 

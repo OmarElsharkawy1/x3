@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useSessionContext } from "../session";
-import { useClubPlayers, useMoneyNights, useMoneyPeople, useMoneyRules } from "../data/hooks";
+import { useAllPlayers, useMoneyNights, useMoneyPeople, useMoneyRules } from "../data/hooks";
 import { saveMoneyNight, setPaid, type MoneyNightCreate, type MoneyNightPatch } from "../data/api";
 import { defaultFee, FUND, payers, shares, splitFor, totals, type MoneyNight } from "../lib/money";
 import type { Player, Team, Tournament } from "../lib/types";
@@ -16,7 +16,7 @@ export default function MoneyTab({ t, teams, players }: { t: Tournament; teams: 
   const nights = useMoneyNights(t.clubId);
   const rules = useMoneyRules(t.clubId);
   const people = useMoneyPeople(t.clubId);
-  const clubPlayers = useClubPlayers(t.clubId);
+  const clubPlayers = useAllPlayers();
   const [editingSplit, setEditingSplit] = useState(false);
   const [failed, setFailed] = useState(false);
 
