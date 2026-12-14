@@ -4,13 +4,16 @@
 
 ```
 users/{uid}                         self only
-  displayName, email, photoUrl, clubId, createdAt
+  displayName, email, photoUrl, createdAt
+  clubIds: [clubId, …]              every club you're an admin in (the account menu's club switcher)
+  clubId                            the current club (the one the app opens on, on any device)
 
 clubs/{clubId}                      admins of the club
   name, ownerUid, createdAt
+  finances: true | missing          only clubs with true have Money and Finances (SH-Court); the rules check it
   clubs/{clubId}/admins/{uid}       role: owner | admin, email, displayName, addedAt
 
-  ── Finances: only the owner and the admins the owner switches on ──
+  ── Finances: only in clubs with finances: true, for the owner and the admins the owner switches on ──
   clubs/{clubId}/moneyAccess/{uid}  the "Can see money" switch
     displayName, email, grantedAt
     · created only by the owner, for an existing admin; deleted with the admin
@@ -28,30 +31,37 @@ clubs/{clubId}                      admins of the club
 invites/{email}                     the invited person + club admins
   clubId, role: "admin", email, invitedBy, createdAt
 
-players/{playerId}                  read: anyone · write: admins of the player's club
+players/{playerId}                  read: anyone · one list shared by every club
   name ("Omar Elsharkawy", tidied), nameKey ("omarelsharkawy": lower-case, a–z and 0–9 only)
-  clubId (home club), rating (starts at 1000), ratedMatches, uid (null until accounts exist)
-  createdBy, createdAt
+  clubId (home club: the club that added the player), rating (starts at 1000), ratedMatches,
+  uid (null until accounts exist), createdBy, createdAt
+  editedInClub                      the club an admin last renamed from
+  · any club's admins add or rename; only the home club's admins delete (and only with 0 rated matches)
 
-clubs/{clubId}/playerNames/{nameKey}   admins of the club · the name's uniqueness lock
+playerNames/{nameKey}               read: signed in · the name's uniqueness lock, across all clubs
   playerId
   · created in the same batch as the player (or a rename); the rules refuse a second lock
     with the same key, and only free a lock when its player is renamed or deleted
+  · was clubs/{clubId}/playerNames until 2026-12-14 (copied across once, old locks deleted)
 
 tournaments/{tid}                   read: anyone with the link · write: club admins
   clubId, name, date (YYYY-MM-DD), startTime ("21:00"), matchMinutes (20), courts (4)
-  teamsPerGroup: 4 | 5
+  teamsPerGroup: 4 | 5, or 3 for the cup
+  format: "cup12" | missing         missing = an 8/10-team night; "cup12" = the 12-team cup
+                                    (4 groups of 3, first to 6 games); set at creation, never changed
   knockoutCourts: { sf1: 2, sf2: 3, final: 2 }
   status: "active" | "completed", createdBy, createdAt, updatedAt
 
-  tournaments/{tid}/teams/{A1..A5, B1..B5}
+  tournaments/{tid}/teams/{A1..A5, B1..B5}      8/10-team nights
+  tournaments/{tid}/teams/{A1..A3, …, D1..D3}   the cup
     group, slot, name, playerIds ([id, id] | [id] | [])
-    · all 10 seats always exist; slot 5 is ignored in the 8-team format
+    · all 10 seats always exist on 8/10-team nights; slot 5 is ignored in the 8-team format
     · new teams are players (name ""); old ones have a typed name and no playerIds, and show it
 
   tournaments/{tid}/matches/{id}
     id: "A-r{round}-{k}" | "B-r{round}-{k}" | "SF1" | "SF2" | "F"
-    stage: group | semi | final, group, round, slot (time slot), court
+        cup: "{A..D}-r{0..2}-0" (group g on court 1..4) | "QF1".."QF4" (courts 1–4) | "SF1" | "SF2" | "F"
+    stage: group | quarter | semi | final, group, round, slot (time slot), court
     team1, team2 (team ids; knockouts are filled when a score is saved)
     placeholder1, placeholder2 ("1st Group A" …)
     score1, score2 (games, null = not played), tiebreakWinner: 1 | 2 | null

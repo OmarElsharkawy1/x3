@@ -1,6 +1,11 @@
 # Players and rankings: design
 
-Status: draft for Omar's approval. Date: 2026-12-13.
+Status: phase 1 (players) built and live; phase 2 (ratings, rankings) not built. Date: 2026-12-13.
+
+> **Update 2026-12-14 (Omar's decisions):** every club shares **one player list** and there is **one global ranking**.
+> Names are unique across all clubs, the lock is the top-level `playerNames/{nameKey}`, and the Rankings page is a
+> single public page for everyone (`/rankings`), not one per club. The sections below are updated to match; the
+> clubs work is specified in `2026-12-14-clubs-shared-players-cup-design.md`.
 
 ## Why
 
@@ -8,7 +13,7 @@ Today a team is one typed box ("Omar & Ali"), so nothing ties a person's results
 
 ## What Omar decided
 
-- **Names are English only and unique within the club.** If "Ahmed Mohamed" is taken, the new player adds a father's or grandfather's name ("Ahmed Mohamed Hassan").
+- **Names are English only and unique across every club** (one shared list since 2026-12-14). If "Ahmed Mohamed" is taken, the new player adds a father's or grandfather's name ("Ahmed Mohamed Hassan").
 - **Picking players:** typing in a player box suggests matching players. If the typed name isn't an existing player, the app offers **+ Add "…" as a new player**. A name that already exists can't be added again.
 - **How teams appear:** full names on two lines on match cards. In tight spots (standings, team schedule table, schedule image) a short form: "Omar E. & Mohamed H.".
 - **Rating:** one Elo rating per player (from the roadmap). A team's strength is the average of its two players. New players' ratings move faster at first. Ratings apply when an admin taps **Finalize night**. **Recalculate** replays finalized nights in order. Every change is logged per player and per match.
@@ -16,14 +21,14 @@ Today a team is one typed box ("Omar & Ali"), so nothing ties a person's results
 - **Rankings are public:** a page shared by link, with rank, name, rating and matches played. Players with under 5 rated matches are marked "NEW".
 - **Rating history is public too:** tapping a player on the Rankings page shows their recent matches with the points gained or lost, so anyone can see why a rating moved.
 - **A new tournament each week.** Omar creates a new tournament for every night rather than resetting last week's page, so a finalized night can be locked.
-- **Data shape (approach 1, below):** a global `players` collection, as the roadmap planned, with a per-club name lock.
+- **Data shape (approach 1, below):** a global `players` collection, as the roadmap planned, with one name lock per name (`playerNames/{nameKey}`).
 
 ## Goals
 
 1. An admin can fill a tournament's teams by picking two players per team, adding new players on the spot, with no duplicate names possible, even when two admins add at once.
 2. Admins can fix a player's name (typo) without losing their history or rating.
 3. Finalizing a night updates every player's rating from that night's matches, using the score-share Elo above.
-4. Anyone with the link can see the club's ranking, and each player's match-by-match rating history.
+4. Anyone with the link can see the one global ranking, and each player's match-by-match rating history.
 
 ## Non-goals (for now)
 
@@ -50,9 +55,9 @@ Today a team is one typed box ("Omar & Ali"), so nothing ties a person's results
 
 ## Approaches considered
 
-1. **Global `players` collection plus a per-club name lock (chosen).**
+1. **Global `players` collection plus a name lock (chosen).**
    - `players/{playerId}` holds the player.
-   - `clubs/{clubId}/playerNames/{nameKey}` is the uniqueness lock.
+   - `playerNames/{nameKey}` is the uniqueness lock, shared by every club (was per club until 2026-12-14).
    - It matches the roadmap's shape for accounts and multi-club ratings, so there's nothing to migrate later. The cost is one extra lock document per player.
 2. **Players inside the club** (`clubs/{clubId}/players`). Slightly simpler rules today, but the roadmap's rating follows a player across clubs, so this would need a data move later. Rejected.
 3. **The name as the player's ID** (`players/{nameKey}`). Uniqueness comes for free, but a rename means a new ID and rewriting every team and rating record. Renaming is required. Rejected.
@@ -65,13 +70,14 @@ Also rejected: **calculating ratings on every Rankings visit** instead of storin
 players/{playerId}                      public read
   name            "Omar Elsharkawy"     display name, tidied (see Names)
   nameKey         "omarelsharkawy"      see Names
-  clubId          home club (the club whose lock holds the name)
+  clubId          home club (the club that added the player; only its admins can delete them)
+  editedInClub    the club an admin renamed from (lets another club's admins fix a typo)
   rating          number, starts at 1000
   ratedMatches    number of matches that changed this rating
   uid             null                  (future: linked account)
   createdAt, createdBy
 
-clubs/{clubId}/playerNames/{nameKey}    the uniqueness lock; admins of the club only
+playerNames/{nameKey}                   the uniqueness lock, one per name across all clubs; signed-in read
   playerId
 
 players/{playerId}/ratingEvents/{tid}_{matchId}   public read; one per player per rated match
@@ -157,23 +163,23 @@ A1  [ Omar Els|                    ]  [ Ali Hassan          ✕ ]
 - **What it does:** it takes the earliest stale or affected night. It restores each player's rating as it was before that night, from the `before` value of their earliest event on or after that date, or 1000 if they have none. `ratedMatches` is restored the same way, by counting the player's events before that date. It then replays every finalized night from that date onward in order (date, then `finalizedAt`, then match order), rewriting events and ratings and clearing `ratingsStale`. Events of the replayed nights that the replay no longer produces must be deleted, for example a match whose score was cleared. *(My call. Otherwise stale events keep showing in a player's history.)*
 - **Splitting the work:** writes go in batches of at most 450 operations, and the rules' lookups per batch stay within the limit. If it's interrupted, running it again must produce the same result. Event IDs are deterministic, so the work is idempotent.
 
-### Rankings page (public), `/r/:clubId`
+### Rankings page (public), `/rankings`
 
 ```
-RANKINGS · SH-Court
+RANKINGS
  1  Omar Elsharkawy      1084   23 matches
  2  Ali Hassan           1061   19 matches
  3  Mohamed Ahmed Hassan 1040    4 matches  NEW
 ```
 
-- Players of the club with at least 1 rated match, sorted by rating. Ties are listed alphabetically.
+- Every player with at least 1 rated match, from every club, sorted by rating. Ties are listed alphabetically.
 - "NEW" when `ratedMatches` < 5.
 - A **Share link** button (same pattern as tournaments). It's linked from the home dashboard and from each tournament page.
-- A query on `players` by `clubId`, ordered by `rating` desc. This needs a composite index.
-- **The club's name in the header** comes from `clubs/{clubId}`, which only the club's admins can read today. The club document becomes **public to read**: it holds only the name, `ownerUid` (an opaque ID, no email) and `createdAt`. The admin list and invites stay private. *(My call.)*
+- A query on `players` with `ratedMatches > 0`, ordered by `rating` desc (a single-field order; check whether the inequality needs an index).
+- No club name in the header, so club documents stay private.
 - Tapping a player opens their rating history.
 
-### Rating history (public), `/r/:clubId/p/:playerId`
+### Rating history (public), `/rankings/p/:playerId`
 
 ```
 Omar Elsharkawy · 1084 · 23 matches
@@ -185,7 +191,7 @@ Omar Elsharkawy · 1084 · 23 matches
 
 - The player's events, newest first (by `date`, then `order`), 20 at a time with **Show more**.
 - Each row shows the date, partner, opponents, the score (with "TB" when decided on tiebreak) and the change, green for a gain and red for a loss.
-- Names come from the club's player list, which the page already has from the Rankings query. A player from outside that list shows as "Unknown player".
+- Names come from the player list, which the page already has from the Rankings query. A player from outside that list shows as "Unknown player".
 - A short note at the top explains the rule in one sentence: "Points depend on your share of the games compared with what the ratings expected, so a narrow win over a weaker team can lose points."
 - Reads: one page of 20 events per visit, which is small.
 
@@ -204,18 +210,16 @@ All constants live in one module (`src/lib/rating.ts`) with unit tests.
 
 ## Rules (firestore.rules) and tests
 
-- **`clubs/{clubId}`:** read becomes public (see Rankings page). Everything else about clubs is unchanged.
-- **`players`:**
+- **`clubs/{clubId}`:** unchanged (private; the global Rankings page needs no club name).
+- **`players`** (as built in phase 1, with the 2026-12-14 shared list):
   - Public read.
-  - Create: only by an admin of `clubId`, and only if the lock `clubs/{clubId}/playerNames/{nameKey}` exists after the batch and points to this player.
-  - Update: by admins of `clubId`. `clubId` can't change. A name change requires the lock for the new key to exist after the batch and point to this player.
+  - Create: only by an admin of `clubId`, and only if the lock `playerNames/{nameKey}` exists after the batch and points to this player.
+  - Update: by admins of `clubId` or of `editedInClub` (any club's admins can fix a typo). `clubId` can't change. A name change requires the lock for the new key to exist after the batch and point to this player.
   - Delete: by admins of `clubId`, only when `ratedMatches == 0`.
-- **`playerNames`:**
-  - Read and create: only by admins of the club.
-  - Create also requires the player it points to (after the batch) to carry the same `nameKey` and `clubId`.
-  - No updates.
-  - Delete: by admins.
-- **`ratingEvents`:** public read. Writes only by admins of the player's club.
+- **`playerNames`** (top level):
+  - Read: any signed-in user. Create: only together with its player, as above.
+  - No updates. Delete: when its player is deleted or renamed away from it in the same batch.
+- **`ratingEvents`:** public read. Writes by admins of the club whose night is being finalized, which can include players from other clubs now that the list is shared. *(Open for phase 2: how the rules check this.)*
 - **Tournament `finalizedAt` / `ratingsStale`:** covered by the existing tournament update rule (admins). Add: tournament **delete** is refused when `finalizedAt` exists.
 - **Team `playerIds`:** the rules don't check that the IDs exist or belong to the club. Only admins write teams, and the picker only offers the club's players. *(My call.)*
 - **Lookup limit:** a finalize batch writes events for up to 20 players. Each event write looks up its player and the admin record, which may exceed 20 lookups per batch. The builder checks this in the emulator, which enforces the limit, and splits the batch (for example per match) if needed.
