@@ -1,0 +1,78 @@
+import { useState } from "react";
+import { saveScore, saveTiebreak } from "../../data/api";
+import { hasResult } from "../../lib/standings";
+import { labelFor } from "../../lib/teamPlayers";
+import type { Match } from "../../lib/types";
+import { teamName, type Labels } from "./shared";
+
+/**
+ * One match: two teams (full names on two lines), games per side, and for admins score boxes.
+ * `scoreError` (the cup's first-to-6 rule) refuses a pair of scores: the card shows the message
+ * and keeps the typed box unsaved until the pair is valid.
+ */
+export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isAdmin, uid, waiting, scoreError }: {
+  tid: string; m: Match; label: string; chip: string; t1: string | null; t2: string | null; ph?: [string, string];
+  labels: Labels; isAdmin: boolean; uid: string; waiting?: string;
+  scoreError?: (a: number | null, b: number | null) => string | null;
+}) {
+  const [draft, setDraft] = useState<Partial<Record<1 | 2, string>>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const ko = m.stage !== "group";
+  const ready = Boolean(t1 && t2);
+  const done = hasResult(m);
+  let w1 = false, w2 = false;
+  if (done) {
+    if (m.score1! > m.score2!) w1 = true;
+    else if (m.score2! > m.score1!) w2 = true;
+    else if (ko) { w1 = m.tiebreakWinner === 1; w2 = m.tiebreakWinner === 2; }
+  }
+  const status = done ? "Final score" : ready ? (isAdmin ? "Enter games" : "Not played yet") : waiting ?? "";
+  const toVal = (raw: string) => (raw === "" ? null : Math.max(0, Math.min(99, Math.floor(+raw))));
+  const saved = (k: 1 | 2) => (k === 1 ? m.score1 : m.score2);
+  const save = (k: 1 | 2, v: number | null) => saveScore(tid, m, k, v, uid, ko ? [t1, t2] : undefined).catch(console.error);
+  const set = (side: 1 | 2, raw: string) => {
+    const v = toVal(raw);
+    if (raw !== "" && Number.isNaN(v)) return;
+    if (!scoreError) { save(side, v); return; }
+    const next = { ...draft, [side]: raw };
+    const cur = (k: 1 | 2) => (next[k] !== undefined ? toVal(next[k]!) : saved(k));
+    const problem = scoreError(cur(1), cur(2));
+    setErr(problem);
+    if (problem) { setDraft(next); return; }
+    ([1, 2] as const).forEach((k) => { if (cur(k) !== saved(k)) save(k, cur(k)); });
+    setDraft({});
+  };
+  const side = (k: 1 | 2, id: string | null, win: boolean, placeholder?: string) => {
+    const team = labelFor(labels, id);
+    const name = team?.short ?? null;
+    const val = k === 1 ? m.score1 : m.score2;
+    return (
+      <div className={`side ${win ? "win" : ""}`}>
+        <span className="name">{team
+          ? team.lines.map((line, i) => <span className="line" key={i}>{line}</span>)
+          : <span className="tbd">{placeholder ?? "To be decided"}</span>}</span>
+        {isAdmin
+          ? <input className="score" type="number" inputMode="numeric" min={0} max={99} id={`${m.id}-${k}`}
+              aria-label={`Games for ${name ?? placeholder ?? "team"}`} value={draft[k] ?? val ?? ""} disabled={!ready}
+              onChange={(e) => set(k, e.target.value)} />
+          : <span className="score ro">{val ?? "–"}</span>}
+      </div>
+    );
+  };
+  return (
+    <div className={`match ${done ? "done" : ""}`}>
+      <div className="mtop"><span className={`chip ${chip}`}>{label}</span><span className="status">{status}</span></div>
+      {side(1, t1, w1, ph?.[0])}
+      {side(2, t2, w2, ph?.[1])}
+      {err && isAdmin && <div className="err-text" role="alert">{err}</div>}
+      {ko && done && m.score1 === m.score2 && ready && (
+        <div className="tb">
+          {isAdmin ? <>Level on games. Who won the tiebreak?
+            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 1, uid)}>{teamName(labels, t1)}</button>
+            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 2, uid)}>{teamName(labels, t2)}</button>
+          </> : m.tiebreakWinner ? <>Won on tiebreak</> : <>Level on games, tiebreak pending</>}
+        </div>
+      )}
+    </div>
+  );
+}
