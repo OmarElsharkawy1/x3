@@ -144,13 +144,20 @@ service cloud.firestore {
       allow read: if true;
     }
 
+    // 8 or 10 teams (two groups of 4 or 5), or the 12-team cup (format "cup12", four groups of 3).
+    function validFormat(d) {
+      return (d.get("format", "") == "" && d.teamsPerGroup in [4, 5])
+          || (d.get("format", "") == "cup12" && d.teamsPerGroup == 3);
+    }
+
     match /tournaments/{tid} {
       allow read: if true; // anyone with the link
-      allow create: if isAdmin(request.resource.data.clubId)
-                    && request.resource.data.teamsPerGroup in [4, 5];
+      allow create: if isAdmin(request.resource.data.clubId) && validFormat(request.resource.data);
+      // A night keeps its format: 8 and 10 can swap, a cup stays a cup.
       allow update: if isAdmin(resource.data.clubId)
                     && request.resource.data.clubId == resource.data.clubId
-                    && request.resource.data.teamsPerGroup in [4, 5];
+                    && validFormat(request.resource.data)
+                    && request.resource.data.get("format", "") == resource.data.get("format", "");
       allow delete: if isAdmin(resource.data.clubId);
 
       match /teams/{teamId} {

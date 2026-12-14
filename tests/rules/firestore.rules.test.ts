@@ -323,6 +323,40 @@ describe("tournaments", () => {
     });
   }
 
+  it("an admin creates, resets and clears a 12-team cup; outsiders can't create one", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const tid = await assertSucceeds(api.createTournament(clubId, OMAR.uid, {
+      ...newTournament(4), format: "cup12", teamPlayers: { D3: ["p1", "p2"] } }));
+    expect(await peek(`tournaments/${tid}`)).toMatchObject({ format: "cup12", teamsPerGroup: 3 });
+    expect(await count(`tournaments/${tid}/teams`)).toBe(12);
+    expect(await count(`tournaments/${tid}/matches`)).toBe(19);
+    expect(await peek(`tournaments/${tid}/teams/D3`)).toMatchObject({ group: "D", slot: 3, playerIds: ["p1", "p2"] });
+    expect(await peek(`tournaments/${tid}/matches/QF2`)).toMatchObject({ stage: "quarter", court: 2, placeholder1: "1st Group C" });
+
+    let t = await loadTournament(omar, tid);
+    await assertSucceeds(api.saveScore(tid, await loadMatch(omar, tid, "D-r2-0"), 1, 6, OMAR.uid));
+    await assertSucceeds(api.clearScores(t));
+    expect(await count(`tournaments/${tid}/matches`)).toBe(19);
+    expect(await peek(`tournaments/${tid}/matches/D-r2-0`)).toMatchObject({ score1: null });
+    await assertSucceeds(api.resetTeams(t));
+    expect(await count(`tournaments/${tid}/teams`)).toBe(12);
+    expect(await peek(`tournaments/${tid}/teams/D3`)).toMatchObject({ playerIds: [] });
+
+    // A cup keeps its size.
+    t = await loadTournament(omar, tid);
+    await expect(api.setFormat(t, 4)).rejects.toThrow();
+    await assertFails(updateDoc(doc(omar, "tournaments", tid), { teamsPerGroup: 4 }));
+    await assertFails(updateDoc(doc(omar, "tournaments", tid), { format: null, teamsPerGroup: 4 }));
+    // An 8-team night can't turn into a cup, and a cup needs groups of 3.
+    const eight = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    await assertFails(updateDoc(doc(omar, "tournaments", eight), { format: "cup12", teamsPerGroup: 3 }));
+    await assertFails(setDoc(doc(omar, "tournaments", "bad"), { clubId, teamsPerGroup: 4, format: "cup12" }));
+
+    as(EVE);
+    await assertFails(api.createTournament(clubId, EVE.uid, { ...newTournament(4), format: "cup12" }));
+  });
+
   it("anyone with the link reads the tournament live, without signing in", async () => {
     const clubId = await startClub(OMAR);
     as(OMAR);

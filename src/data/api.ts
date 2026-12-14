@@ -29,6 +29,7 @@ import {
 } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { buildMatches, GROUPS } from "../lib/schedule";
+import { buildCupMatches, CUP_KO_COURTS, CUP_SEATS } from "../lib/cup";
 import { clubIdsOf } from "../lib/clubs";
 import { checkName, nameKey, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
@@ -335,11 +336,21 @@ export interface NewTournament {
   startTime: string;
   matchMinutes: number;
   teamsPerGroup: TeamsPerGroup;
+  /** "cup12": the 12-team cup (teamsPerGroup is then 3). */
+  format?: "cup12";
   teamPlayers: Record<string, string[]>; // "A1" → player ids; seats not listed start empty
 }
 
+const isCup = (t: Pick<Tournament, "format">) => t.format === "cup12";
+/** Every seat a tournament stores: A1–A5 and B1–B5 (8/10 teams), or A1–D3 (cup). */
+const seatIds = (t: Pick<Tournament, "format">) => (isCup(t) ? CUP_SEATS : GROUPS.flatMap((g) => [1, 2, 3, 4, 5].map((s) => `${g}${s}`)));
+/** A fresh schedule with no scores. */
+const freshMatches = (t: Pick<Tournament, "format" | "knockoutCourts">, n: TeamsPerGroup) =>
+  (isCup(t) ? buildCupMatches() : buildMatches({ teamsPerGroup: n, knockoutCourts: t.knockoutCourts }));
+
 export async function createTournament(clubId: string, uid: string, input: NewTournament): Promise<string> {
   const tRef = doc(collection(db, "tournaments"));
+  const cup = input.format === "cup12";
   const t: Omit<Tournament, "id"> = {
     clubId,
     name: input.name.trim() || "Padel Night",
@@ -347,21 +358,19 @@ export async function createTournament(clubId: string, uid: string, input: NewTo
     startTime: input.startTime,
     matchMinutes: input.matchMinutes,
     courts: 4,
-    teamsPerGroup: input.teamsPerGroup,
-    knockoutCourts: { sf1: 2, sf2: 3, final: 2 },
+    teamsPerGroup: cup ? 3 : input.teamsPerGroup,
+    ...(cup ? { format: "cup12" as const } : {}),
+    knockoutCourts: cup ? CUP_KO_COURTS : { sf1: 2, sf2: 3, final: 2 },
     status: "active",
     createdBy: uid,
   };
   const batch = writeBatch(db);
   batch.set(tRef, { ...t, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
-  GROUPS.forEach((g) =>
-    [1, 2, 3, 4, 5].forEach((slot) => {
-      const id = `${g}${slot}`;
-      const team: Omit<Team, "id"> = { group: g, slot, name: "", playerIds: input.teamPlayers[id] ?? [] };
-      batch.set(doc(db, "tournaments", tRef.id, "teams", id), team);
-    }),
-  );
-  buildMatches(t).forEach(({ id, ...m }) => batch.set(doc(db, "tournaments", tRef.id, "matches", id), m));
+  seatIds(t).forEach((id) => {
+    const team: Omit<Team, "id"> = { group: id[0] as Team["group"], slot: Number(id.slice(1)), name: "", playerIds: input.teamPlayers[id] ?? [] };
+    batch.set(doc(db, "tournaments", tRef.id, "teams", id), team);
+  });
+  freshMatches(t, t.teamsPerGroup).forEach(({ id, ...m }) => batch.set(doc(db, "tournaments", tRef.id, "matches", id), m));
   await batch.commit();
   return tRef.id;
 }
@@ -381,14 +390,14 @@ export async function saveTeamPlayers(tid: string, seats: Record<string, string[
 /** Clears every player, name and score. */
 export async function resetTeams(t: Tournament) {
   const batch = writeBatch(db);
-  GROUPS.forEach((g) => [1, 2, 3, 4, 5].forEach((s) =>
-    batch.update(doc(db, "tournaments", t.id, "teams", `${g}${s}`), { name: "", playerIds: [] })));
+  seatIds(t).forEach((id) => batch.update(doc(db, "tournaments", t.id, "teams", id), { name: "", playerIds: [] }));
   await replaceMatches(t, t.teamsPerGroup, batch);
 }
 
 /** Switching 8 ↔ 10 teams rebuilds the schedule; scores are cleared, names kept. */
 /** Rebuilds the schedule for 8 or 10 teams and clears scores. Going to 8 takes the players off A5 and B5. */
 export async function setFormat(t: Tournament, n: TeamsPerGroup) {
+  if (isCup(t)) throw new Error("A 12-team cup keeps its size.");
   const batch = writeBatch(db);
   batch.update(doc(db, "tournaments", t.id), { teamsPerGroup: n });
   if (n === 4) for (const id of ["A5", "B5"]) batch.update(doc(db, "tournaments", t.id, "teams", id), { playerIds: [] });
@@ -402,9 +411,7 @@ export async function clearScores(t: Tournament) {
 async function replaceMatches(t: Tournament, n: TeamsPerGroup, batch: ReturnType<typeof writeBatch>) {
   const existing = await getDocs(collection(db, "tournaments", t.id, "matches"));
   existing.forEach((d) => batch.delete(d.ref));
-  buildMatches({ teamsPerGroup: n, knockoutCourts: t.knockoutCourts }).forEach(({ id, ...m }) =>
-    batch.set(doc(db, "tournaments", t.id, "matches", id), m),
-  );
+  freshMatches(t, n).forEach(({ id, ...m }) => batch.set(doc(db, "tournaments", t.id, "matches", id), m));
   batch.update(doc(db, "tournaments", t.id), { updatedAt: serverTimestamp() });
   await batch.commit();
 }
