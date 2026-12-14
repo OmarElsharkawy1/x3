@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, doc, documentId, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, doc, documentId, getDocs, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMembership, type Membership } from "./api";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
@@ -190,17 +190,22 @@ export function useOnline() {
 
 /* ---------------- Money (only for the owner and admins the owner allows) ---------------- */
 
-/** Live: the owner always; an admin while their moneyAccess record exists. */
-export function useCanSeeMoney(m: Membership | null, uid: string | undefined): boolean {
-  const [allowed, setAllowed] = useState(false);
+/** Live: true for the owner; for an admin, while their moneyAccess record exists. null while checking. */
+export function useMoneyAccess(m: Membership | null, uid: string | undefined): boolean | null {
+  const [allowed, setAllowed] = useState<{ key: string; yes: boolean } | null>(null);
   const clubId = m?.clubId, owner = m?.role === "owner";
+  const key = `${clubId}/${uid}`;
   useEffect(() => {
-    setAllowed(false);
     if (!clubId || !uid || owner) return;
-    return onSnapshot(doc(db, "clubs", clubId, "moneyAccess", uid), (d) => setAllowed(d.exists()), () => setAllowed(false));
-  }, [clubId, uid, owner]);
-  return Boolean(clubId && uid) && (owner || allowed);
+    return onSnapshot(doc(db, "clubs", clubId, "moneyAccess", uid),
+      (d) => setAllowed({ key, yes: d.exists() }), () => setAllowed({ key, yes: false }));
+  }, [clubId, uid, owner, key]);
+  if (!clubId || !uid) return false;
+  if (owner) return true;
+  return allowed && allowed.key === key ? allowed.yes : null;
 }
+
+export const useCanSeeMoney = (m: Membership | null, uid: string | undefined): boolean => useMoneyAccess(m, uid) === true;
 
 /** The uids the owner has switched on. Readable only by people who can see money. */
 export function useMoneyAccessIds(clubId: string | undefined): Set<string> {
@@ -253,4 +258,20 @@ export function useMoneyRules(clubId: string | undefined): MoneyRules | null {
       () => setRules({ rules: {} }));
   }, [clubId]);
   return rules;
+}
+
+/** Each listed tournament's teams, read once (the Finances page's owed list doesn't need them live). */
+export function useTeamsOnce(ids: string[]): Record<string, Team[]> {
+  const [byId, setById] = useState<Record<string, Team[]>>({});
+  const asked = useRef(new Set<string>());
+  const key = [...ids].sort().join(",");
+  useEffect(() => {
+    key.split(",").filter((id) => id && !asked.current.has(id)).forEach((id) => {
+      asked.current.add(id);
+      getDocs(collection(db, "tournaments", id, "teams"))
+        .then((snap) => setById((m) => ({ ...m, [id]: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Team, "id">) })) })))
+        .catch(() => { asked.current.delete(id); });
+    });
+  }, [key]);
+  return byId;
 }

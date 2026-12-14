@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { signInWithGoogle, signOut } from "../data/api";
-import { friendlyAuthError, useClubTournaments } from "../data/hooks";
+import { friendlyAuthError, useCanSeeMoney, useClubTournaments } from "../data/hooks";
 import { endTime, slotTime } from "../lib/schedule";
 
 export default function Home() {
@@ -49,8 +49,9 @@ function NoClub() {
 }
 
 function Dashboard() {
-  const { membership } = useSessionContext();
+  const { membership, user } = useSessionContext();
   const list = useClubTournaments(membership!.clubId);
+  const canMoney = useCanSeeMoney(membership, user?.uid);
   return (
     <>
       <div className="hero">
@@ -58,7 +59,10 @@ function Dashboard() {
           <div className="label">{membership!.clubName}</div>
           <h1>Tournaments</h1>
         </div>
-        <Link className="btn primary" to="/new">+ New tournament</Link>
+        <div className="row">
+          {canMoney && <Link className="btn" to="/finances">Finances</Link>}
+          <Link className="btn primary" to="/new">+ New tournament</Link>
+        </div>
       </div>
       {list === null && <div className="muted">Loading tournaments…</div>}
       {list?.length === 0 && (

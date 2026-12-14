@@ -306,6 +306,23 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .split-edit-row select { width: 100%; min-width: 0; }
 .pct { display: flex; align-items: center; gap: 4px; }
 .pct input { width: 100%; min-width: 0; text-align: right; }
+.fin-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fin-stats > div { display: grid; gap: 2px; }
+.fin-stats span { font-size: 12px; font-weight: 600; color: var(--muted); }
+.fin-stats b { font: 800 20px var(--display); overflow-wrap: anywhere; }
+.fin-stats .loss b, .fin-stats .loss span { color: var(--danger); }
+.fin-lines { display: grid; gap: 4px; border-top: 1px solid var(--line); padding-top: 10px; }
+.fin-line { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.fin-line span { min-width: 0; overflow-wrap: anywhere; }
+.fin-night { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; color: inherit; text-decoration: none; min-height: 44px; }
+a.fin-night:hover { border-color: var(--muted); }
+.fin-night-head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.fin-night-head b { min-width: 0; overflow-wrap: anywhere; }
+.owed-row, .rule-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.owed-row + .owed-row, .rule-row + .rule-row { border-top: 1px solid var(--line); padding-top: 10px; }
+.owed-row .who { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rule-head { flex-wrap: wrap; }
+.rule-head .who { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 

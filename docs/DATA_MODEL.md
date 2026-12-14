@@ -10,6 +10,21 @@ clubs/{clubId}                      admins of the club
   name, ownerUid, createdAt
   clubs/{clubId}/admins/{uid}       role: owner | admin, email, displayName, addedAt
 
+  ── Finances: only the owner and the admins the owner switches on ──
+  clubs/{clubId}/moneyAccess/{uid}  the "Can see money" switch
+    displayName, email, grantedAt
+    · created only by the owner, for an existing admin; deleted with the admin
+  clubs/{clubId}/money/{tid}        one night's money (tid = the tournament's id)
+    tournamentName, date            snapshots, so a deleted tournament's money still shows
+    fee                             EGP per player, the same for everyone
+    paid: [playerId | "A1#1", …]    who paid; changed with arrayUnion / arrayRemove
+    courts, snacks, other           expenses in EGP (missing = 0)
+    split: [{ to: uid | "fund", name, pct }]   whole percentages adding up to 100
+    updatedBy, updatedAt
+    · the first write stores the fee default (last same-weekday night) and the weekday's split
+  clubs/{clubId}/moneySettings/rules
+    rules: { "0".."6": split }      by weekday, Sunday = 0; a day without a rule goes to the fund
+
 invites/{email}                     the invited person + club admins
   clubId, role: "admin", email, invitedBy, createdAt
 
@@ -43,7 +58,7 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
     updatedBy
 ```
 
-Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Times are calculated from `startTime + slot × matchMinutes`.
+Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.
 
 ## How it grows into the full SRS model (no migration)
 
