@@ -681,3 +681,117 @@ describe("players", () => {
     await assertFails(updateDoc(doc(db, "players", p.id), { clubId: "club-sara" }));
   });
 });
+
+describe("money", () => {
+  const KARIM: Person = { uid: "karim", email: "karim@example.com", displayName: "Karim" };
+  const FUND100 = [{ to: "fund", name: "Tournament fund", pct: 100 }];
+  const blank = { fee: 300, paid: [] as string[], courts: 0, snacks: 0, other: 0, split: FUND100 };
+  const access = (p: Person) => ({ uid: p.uid, displayName: p.displayName, email: p.email.toLowerCase() });
+  const night = (clubId: string, tid: string) => `clubs/${clubId}/money/${tid}`;
+
+  /** Omar owns the club; Sara and Eve are admins. Nobody but Omar can see money yet. */
+  async function club() {
+    const clubId = await startClub(OMAR);
+    await addAdmin(OMAR, clubId, SARA);
+    await addAdmin(OMAR, clubId, EVE);
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(4));
+    return { clubId, t: { id: tid, name: "Saturday night", date: "2026-12-12" } };
+  }
+
+  it("the owner sees and records money; an admin needs the owner's switch", async () => {
+    const { clubId, t } = await club();
+    as(OMAR);
+    await assertSucceeds(api.saveMoneyNight(clubId, t, { courts: 500 }, OMAR.uid, blank));
+    expect(await api.canSeeMoney(clubId, OMAR.uid, "owner")).toBe(true);
+
+    const sara = as(SARA);
+    expect(await api.canSeeMoney(clubId, SARA.uid, "admin")).toBe(false);
+    await assertFails(getDoc(doc(sara, night(clubId, t.id))));
+
+    as(OMAR);
+    await assertSucceeds(api.grantMoney(clubId, access(SARA)));
+    const sara2 = as(SARA);
+    expect(await api.canSeeMoney(clubId, SARA.uid, "admin")).toBe(true);
+    await assertSucceeds(getDoc(doc(sara2, night(clubId, t.id))));
+    await assertSucceeds(api.setPaid(clubId, t, "p1", true, SARA.uid));
+
+    as(EVE);
+    expect(await api.canSeeMoney(clubId, EVE.uid, "admin")).toBe(false);
+    expect(await peek(night(clubId, t.id))).toMatchObject({
+      fee: 300, courts: 500, paid: ["p1"], split: FUND100, tournamentName: "Saturday night", date: "2026-12-12", updatedBy: "sara",
+    });
+  });
+
+  it("admins without access, guests and other clubs can't read or write money", async () => {
+    const { clubId, t } = await club();
+    as(OMAR);
+    await api.saveMoneyNight(clubId, t, {}, OMAR.uid, blank);
+    await api.saveMoneyRules(clubId, { rules: { "6": FUND100 } });
+    await startClub(KARIM);
+    for (const who of [() => as(EVE), () => asGuest(), () => as(KARIM)]) {
+      const db = who();
+      await assertFails(getDoc(doc(db, night(clubId, t.id))));
+      await assertFails(getDocs(collection(db, "clubs", clubId, "money")));
+      await assertFails(getDoc(doc(db, "clubs", clubId, "moneySettings", "rules")));
+      await assertFails(getDocs(collection(db, "clubs", clubId, "moneyAccess")));
+      await assertFails(setDoc(doc(db, night(clubId, t.id)), { fee: 1 }, { merge: true }));
+      await assertFails(setDoc(doc(db, "clubs", clubId, "moneySettings", "rules"), { rules: {} }));
+    }
+    expect(await peek(night(clubId, t.id))).toMatchObject({ fee: 300 });
+  });
+
+  it("only the owner grants access, and only to an admin of the club", async () => {
+    const { clubId, t } = await club();
+    as(SARA);
+    await assertFails(api.grantMoney(clubId, access(EVE)));
+    as(OMAR);
+    await assertFails(api.grantMoney(clubId, { uid: "stranger", displayName: "Stranger", email: "stranger@example.com" }));
+    await assertSucceeds(api.grantMoney(clubId, access(SARA)));
+    as(SARA);
+    await assertFails(api.grantMoney(clubId, access(EVE)));
+    await assertFails(api.revokeMoney(clubId, EVE.uid));
+
+    as(OMAR);
+    await api.saveMoneyNight(clubId, t, {}, OMAR.uid, blank);
+    await assertSucceeds(api.revokeMoney(clubId, SARA.uid));
+    const sara = as(SARA);
+    await assertFails(getDoc(doc(sara, night(clubId, t.id))));
+  });
+
+  it("two people ticking at the same moment both count", async () => {
+    const { clubId, t } = await club();
+    as(OMAR);
+    await api.grantMoney(clubId, access(SARA));
+    await api.saveMoneyNight(clubId, t, {}, OMAR.uid, blank);
+    as(SARA);
+    const a = api.setPaid(clubId, t, "p1", true, SARA.uid);
+    as(OMAR);
+    const b = api.setPaid(clubId, t, "p2", true, OMAR.uid);
+    await Promise.all([a, b]);
+    expect([...(await peek(night(clubId, t.id)))!.paid].sort()).toEqual(["p1", "p2"]);
+    await api.setPaid(clubId, t, "p1", false, OMAR.uid);
+    expect((await peek(night(clubId, t.id)))!.paid).toEqual(["p2"]);
+  });
+
+  it("removing an admin takes their money access away", async () => {
+    const { clubId } = await club();
+    as(OMAR);
+    await api.grantMoney(clubId, access(SARA));
+    await assertSucceeds(api.removeAdmin(clubId, SARA.uid));
+    expect(await peek(`clubs/${clubId}/moneyAccess/sara`)).toBeUndefined();
+  });
+
+  it("a removed admin's leftover access record gives nothing", async () => {
+    const { clubId, t } = await club();
+    as(OMAR);
+    await api.grantMoney(clubId, access(SARA));
+    await api.saveMoneyNight(clubId, t, {}, OMAR.uid, blank);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore() as unknown as Firestore, "clubs", clubId, "admins", "sara"));
+    });
+    const sara = as(SARA);
+    await assertFails(getDoc(doc(sara, night(clubId, t.id))));
+    expect(await peek(`clubs/${clubId}/moneyAccess/sara`)).toBeDefined();
+  });
+});

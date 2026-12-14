@@ -1,4 +1,6 @@
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   collectionGroup,
   deleteDoc,
@@ -29,6 +31,7 @@ import { auth, db } from "../firebase";
 import { buildMatches, GROUPS } from "../lib/schedule";
 import { checkName, nameKey, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
+import type { MoneyNight, MoneyRules } from "../lib/money";
 import type { Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
 
 /* ---------------- Auth ---------------- */
@@ -119,7 +122,64 @@ export async function inviteAdmin(clubId: string, email: string, invitedBy: stri
 }
 
 export const cancelInvite = (email: string) => deleteDoc(doc(db, "invites", email));
-export const removeAdmin = (clubId: string, uid: string) => deleteDoc(doc(db, "clubs", clubId, "admins", uid));
+/** Removes an admin, and their money access with it. */
+export async function removeAdmin(clubId: string, uid: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(doc(db, "clubs", clubId, "admins", uid));
+  batch.delete(doc(db, "clubs", clubId, "moneyAccess", uid));
+  await batch.commit();
+}
+
+/* ---------------- Money (private to the owner and the admins they allow) ---------------- */
+
+/** The owner's "Can see money" switch for one admin. */
+export async function grantMoney(clubId: string, admin: { uid: string; displayName: string; email: string }): Promise<void> {
+  await setDoc(doc(db, "clubs", clubId, "moneyAccess", admin.uid), {
+    displayName: admin.displayName, email: admin.email, grantedAt: serverTimestamp(),
+  });
+}
+
+export const revokeMoney = (clubId: string, uid: string): Promise<void> =>
+  deleteDoc(doc(db, "clubs", clubId, "moneyAccess", uid));
+
+/** The owner always sees money; an admin only once the owner switches it on. */
+export async function canSeeMoney(clubId: string, uid: string, role: "owner" | "admin"): Promise<boolean> {
+  if (role === "owner") return true;
+  try {
+    return (await getDoc(doc(db, "clubs", clubId, "moneyAccess", uid))).exists();
+  } catch {
+    return false;
+  }
+}
+
+type MoneyNightKey = Pick<Tournament, "id" | "name" | "date">;
+export type MoneyNightPatch = Partial<Pick<MoneyNight, "fee" | "courts" | "snacks" | "other" | "split">>;
+/** The defaults written with a night's first change: fee, nobody paid, no expenses, the weekday's split. */
+export type MoneyNightCreate = Omit<MoneyNight, "id" | "tournamentName" | "date">;
+
+const moneyRef = (clubId: string, tid: string) => doc(db, "clubs", clubId, "money", tid);
+// The night's name and date are copied in, so Finances still shows a night whose tournament was deleted.
+const stamp = (t: MoneyNightKey, uid: string) =>
+  ({ tournamentName: t.name, date: t.date, updatedBy: uid, updatedAt: serverTimestamp() });
+
+export async function saveMoneyNight(
+  clubId: string, t: MoneyNightKey, patch: MoneyNightPatch, uid: string, create?: MoneyNightCreate,
+): Promise<void> {
+  await setDoc(moneyRef(clubId, t.id), { ...create, ...patch, ...stamp(t, uid) }, { merge: true });
+}
+
+/** Ticks or unticks one player. Each tick only adds or removes its own key, so two people ticking at once both count. */
+export async function setPaid(
+  clubId: string, t: MoneyNightKey, key: string, paid: boolean, uid: string, create?: MoneyNightCreate,
+): Promise<void> {
+  const { paid: _ignored, ...rest } = create ?? ({} as Partial<MoneyNightCreate>);
+  await setDoc(moneyRef(clubId, t.id), {
+    ...rest, paid: paid ? arrayUnion(key) : arrayRemove(key), ...stamp(t, uid),
+  }, { merge: true });
+}
+
+export const saveMoneyRules = (clubId: string, rules: MoneyRules): Promise<void> =>
+  setDoc(doc(db, "clubs", clubId, "moneySettings", "rules"), rules);
 
 /* ---------------- Players ---------------- */
 

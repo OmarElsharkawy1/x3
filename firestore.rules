@@ -57,6 +57,29 @@ service cloud.firestore {
         );
       }
 
+      // Finances are private to the owner and the admins the owner switches on
+      // (moneyAccess/{uid}). Nothing about money is stored on the public tournaments.
+      function isOwner() {
+        return isAdmin(clubId)
+          && get(/databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid)).data.role == "owner";
+      }
+      function canSeeMoney() {
+        return isOwner() || (isAdmin(clubId)
+          && exists(/databases/$(database)/documents/clubs/$(clubId)/moneyAccess/$(request.auth.uid)));
+      }
+      match /moneyAccess/{uid} {
+        allow read: if canSeeMoney() || (signedIn() && uid == request.auth.uid);
+        allow create: if isOwner() && exists(/databases/$(database)/documents/clubs/$(clubId)/admins/$(uid));
+        // The owner switches it off; removing an admin deletes it in the same batch.
+        allow delete: if isOwner() || (signedIn() && uid == request.auth.uid);
+      }
+      match /money/{tid} {
+        allow read, write: if canSeeMoney();
+      }
+      match /moneySettings/{docId} {
+        allow read, write: if canSeeMoney();
+      }
+
       // Name locks: one per player name in this club. Creating an existing lock
       // counts as an update, which nobody may do, so a name can't be taken twice.
       match /playerNames/{nameKey} {
