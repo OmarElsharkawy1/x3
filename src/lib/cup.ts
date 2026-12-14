@@ -1,4 +1,4 @@
-import { ROUNDS, slotTime } from "./schedule";
+import { endTime, ROUNDS, slotTime } from "./schedule";
 import { groupDone, koWinner, standings } from "./standings";
 import type { GroupId, Match, Team, Tournament } from "./types";
 
@@ -65,3 +65,10 @@ export function cupScoreError(a: number | null, b: number | null): string | null
 }
 
 export const cupEndTime = (t: Pick<Tournament, "startTime" | "matchMinutes">) => slotTime(t.startTime, t.matchMinutes, CUP_SLOTS);
+
+/** How many teams a tournament has: 12 for the cup, otherwise two groups of `teamsPerGroup`. */
+export const teamCount = (t: Pick<Tournament, "format" | "teamsPerGroup">) => (t.format === "cup12" ? 12 : t.teamsPerGroup * 2);
+
+/** When a tournament ends: the cup's last slot, or the 8/10-team night's. */
+export const finishTime = (t: Pick<Tournament, "format" | "startTime" | "matchMinutes" | "teamsPerGroup">) =>
+  (t.format === "cup12" ? cupEndTime(t) : endTime(t));

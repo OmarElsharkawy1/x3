@@ -3,7 +3,8 @@ import { Link } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { signInWithGoogle, signOut } from "../data/api";
 import { friendlyAuthError, useCanSeeMoney, useClubTournaments } from "../data/hooks";
-import { endTime, slotTime } from "../lib/schedule";
+import { slotTime } from "../lib/schedule";
+import { finishTime, teamCount } from "../lib/cup";
 
 export default function Home() {
   const s = useSessionContext();
@@ -79,10 +80,10 @@ function Dashboard() {
               <h3>{t.name}</h3>
               <div className="muted small">
                 {new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
-                {" · "}{slotTime(t.startTime, t.matchMinutes, 0)} – {endTime(t)}
+                {" · "}{slotTime(t.startTime, t.matchMinutes, 0)} – {finishTime(t)}
               </div>
             </div>
-            <span className="pill">{t.teamsPerGroup * 2} teams</span>
+            <span className="pill">{teamCount(t)} teams</span>
           </Link>
         ))}
       </div>

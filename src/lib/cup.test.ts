@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildCupMatches, cupBracket, cupEndTime, cupScoreError, CUP_SEATS } from "./cup";
+import { buildCupMatches, cupBracket, cupEndTime, cupScoreError, CUP_SEATS, finishTime, teamCount } from "./cup";
+import { endTime } from "./schedule";
 import { standings } from "./standings";
 import type { Match, Team } from "./types";
 
@@ -82,5 +83,20 @@ describe("cupScoreError", () => {
   it("a half-entered score is fine", () => {
     expect(cupScoreError(4, null)).toBeNull();
     expect(cupScoreError(null, null)).toBeNull();
+  });
+});
+
+describe("teamCount", () => {
+  it("counts 12 teams for a cup and 2 groups' worth otherwise", () => {
+    expect(teamCount({ format: "cup12", teamsPerGroup: 3 })).toBe(12);
+    expect(teamCount({ teamsPerGroup: 4 })).toBe(8);
+    expect(teamCount({ teamsPerGroup: 5 })).toBe(10);
+  });
+});
+
+describe("finishTime", () => {
+  it("uses the cup's 6 slots for a cup and the night's own schedule otherwise", () => {
+    expect(finishTime({ format: "cup12", startTime: "21:00", matchMinutes: 35, teamsPerGroup: 3 })).toBe("12:30 AM");
+    expect(finishTime({ startTime: "21:00", matchMinutes: 20, teamsPerGroup: 4 })).toBe(endTime({ startTime: "21:00", matchMinutes: 20, teamsPerGroup: 4 }));
   });
 });
