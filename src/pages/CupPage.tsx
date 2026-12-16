@@ -47,7 +47,7 @@ function Matches({ t, matches, labels, isAdmin, uid, b }: Props & { b: CupBracke
   const by = (id: string) => matches.find((m) => m.id === id);
   const kos = (...ids: string[]) => ids.map(by).filter((m): m is Match => Boolean(m));
   const card = (m: Match | undefined, label: string, chip: string, t1: string | null, t2: string | null, waiting?: string) => m && (
-    <MatchCard key={m.id} tid={t.id} m={m} label={label} chip={chip} t1={t1} t2={t2} labels={labels} isAdmin={isAdmin} uid={uid}
+    <MatchCard key={m.id} t={t} m={m} label={label} chip={chip} t1={t1} t2={t2} labels={labels} isAdmin={isAdmin} uid={uid}
       ph={m.stage === "group" ? undefined : [m.placeholder1 ?? "", m.placeholder2 ?? ""]} waiting={waiting} scoreError={cupScoreError} />
   );
   const time = (slot: number) => slotTime(t.startTime, t.matchMinutes, slot);

@@ -4,6 +4,7 @@ import {
   collection,
   collectionGroup,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   disableNetwork,
@@ -35,6 +36,7 @@ import { checkName, nameKey, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { MoneyNight, MoneyRules } from "../lib/money";
 import type { Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
+import { eventId, replay, type Ratings, type StoredEvent } from "../lib/rating";
 
 /* ---------------- Auth ---------------- */
 
@@ -375,15 +377,34 @@ export async function createTournament(clubId: string, uid: string, input: NewTo
   return tRef.id;
 }
 
-export async function updateTournament(id: string, patch: Partial<Pick<Tournament, "name" | "date" | "startTime" | "matchMinutes">>) {
-  await updateDoc(doc(db, "tournaments", id), { ...patch, updatedAt: serverTimestamp() });
+/** A night as the writes below need it. A bare id means "not finalized" (nothing to mark stale). */
+export type NightRef = Pick<Tournament, "id" | "date" | "finalizedAt">;
+const nightOf = (t: string | NightRef): NightRef => (typeof t === "string" ? { id: t, date: "" } : t);
+
+/** ratings/state: { stale: { [tid]: date the ratings must be replayed from } }. Public read. */
+const ratingsState = () => doc(db, "ratings", "state");
+/** On a finalized night, notes that the ratings need replaying from `from` (no read, so it works offline). */
+function markStale(batch: ReturnType<typeof writeBatch>, t: NightRef, from = t.date) {
+  if (t.finalizedAt == null) return;
+  batch.set(ratingsState(), { stale: { [t.id]: from } }, { merge: true });
+}
+
+export async function updateTournament(t: string | NightRef, patch: Partial<Pick<Tournament, "name" | "date" | "startTime" | "matchMinutes">>) {
+  const n = nightOf(t);
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tournaments", n.id), { ...patch, updatedAt: serverTimestamp() });
+  // The date and start time set the replay order; the earlier date is where the replay must start.
+  if ((patch.date && patch.date !== n.date) || patch.startTime) markStale(batch, n, patch.date && patch.date < n.date ? patch.date : n.date);
+  await batch.commit();
 }
 
 /** Sets the players of the seats given. Scores stay; an old typed name stays too (players win). */
-export async function saveTeamPlayers(tid: string, seats: Record<string, string[]>) {
+export async function saveTeamPlayers(t: string | NightRef, seats: Record<string, string[]>) {
+  const n = nightOf(t);
   const batch = writeBatch(db);
-  Object.entries(seats).forEach(([id, playerIds]) => batch.update(doc(db, "tournaments", tid, "teams", id), { playerIds }));
-  batch.update(doc(db, "tournaments", tid), { updatedAt: serverTimestamp() });
+  Object.entries(seats).forEach(([id, playerIds]) => batch.update(doc(db, "tournaments", n.id, "teams", id), { playerIds }));
+  batch.update(doc(db, "tournaments", n.id), { updatedAt: serverTimestamp() });
+  markStale(batch, n);
   await batch.commit();
 }
 
@@ -418,20 +439,28 @@ async function replaceMatches(t: Tournament, n: TeamsPerGroup, batch: ReturnType
 
 /** Saves one side's games. Knockouts also record which teams played. */
 export async function saveScore(
-  tid: string,
+  t: string | NightRef,
   m: Match,
   side: 1 | 2,
   value: number | null,
   uid: string,
   teams?: [string | null, string | null],
 ) {
+  const n = nightOf(t);
   const patch: Record<string, any> = { [`score${side}`]: value, updatedBy: uid };
   if (m.stage !== "group" && teams) { patch.team1 = teams[0]; patch.team2 = teams[1]; }
-  await updateDoc(doc(db, "tournaments", tid, "matches", m.id), patch);
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tournaments", n.id, "matches", m.id), patch);
+  markStale(batch, n);
+  await batch.commit();
 }
 
-export async function saveTiebreak(tid: string, m: Match, winner: 1 | 2, uid: string) {
-  await updateDoc(doc(db, "tournaments", tid, "matches", m.id), { tiebreakWinner: winner, updatedBy: uid });
+export async function saveTiebreak(t: string | NightRef, m: Match, winner: 1 | 2, uid: string) {
+  const n = nightOf(t);
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tournaments", n.id, "matches", m.id), { tiebreakWinner: winner, updatedBy: uid });
+  markStale(batch, n);
+  await batch.commit();
 }
 
 export async function deleteTournament(tid: string) {
@@ -444,4 +473,95 @@ export async function deleteTournament(tid: string) {
   matches.forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, "tournaments", tid));
   await batch.commit();
+}
+
+/* ---------- Ratings ---------- */
+
+/** Counts the night's scored matches for the ratings, then replays from its date (see recalculate). */
+export async function finalizeNight(t: Tournament): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tournaments", t.id), { finalizedAt: serverTimestamp() });
+  batch.set(ratingsState(), { stale: { [t.id]: t.date } }, { merge: true });
+  await batch.commit();
+  await recalculate();
+}
+
+/** Takes the night back out of the ratings: it can then be edited, reset or deleted again. */
+export async function undoFinalize(t: Tournament): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, "tournaments", t.id), { finalizedAt: deleteField() });
+  batch.set(ratingsState(), { stale: { [t.id]: t.date } }, { merge: true });
+  await batch.commit();
+  await recalculate();
+}
+
+/** One write of a recalculation, in the order they must be committed. */
+export type Op = { kind: "set" | "update" | "delete"; path: string[]; data?: Record<string, unknown> };
+
+/**
+ * Reads, from the server, everything a replay from the earliest stale date needs (every club's
+ * finalized nights from that date, the events stored from it, every player's rating) and returns the
+ * writes in a safe order: events, then players, then obsolete events, then the stale marks it read.
+ * Event ids are fixed, so running the same writes again (after an interruption) gives the same result.
+ */
+export async function planRecalculation(): Promise<Op[]> {
+  const state = await fromServer(getDocFromServer(ratingsState()));
+  const stale: Record<string, string> = (state.exists() && state.data().stale) || {};
+  const dates = Object.values(stale).filter((d) => typeof d === "string" && d).sort();
+  if (!dates.length) return [];
+  const from = dates[0];
+
+  const [tours, stored, people] = await Promise.all([
+    fromServer(getDocsFromServer(query(collection(db, "tournaments"), where("date", ">=", from)))),
+    fromServer(getDocsFromServer(query(collectionGroup(db, "ratingEvents"), where("date", ">=", from)))),
+    fromServer(getDocsFromServer(collection(db, "players"))),
+  ]);
+  const finalized = tours.docs.map((d) => ({ id: d.id, ...d.data() }) as Tournament).filter((t) => t.finalizedAt != null);
+  const nights = await Promise.all(finalized.map(async (t) => {
+    const [teams, matches] = await Promise.all([
+      fromServer(getDocsFromServer(collection(db, "tournaments", t.id, "teams"))),
+      fromServer(getDocsFromServer(collection(db, "tournaments", t.id, "matches"))),
+    ]);
+    return {
+      t,
+      teams: teams.docs.map((d) => ({ id: d.id, ...d.data() }) as Team),
+      matches: matches.docs.map((d) => ({ id: d.id, ...d.data() }) as Match),
+    };
+  }));
+  const existing = stored.docs.map((d) => ({ ...d.data(), playerId: d.ref.parent.parent!.id }) as StoredEvent);
+  const players: Ratings = {};
+  people.forEach((d) => { players[d.id] = { rating: d.data().rating, ratedMatches: d.data().ratedMatches }; });
+
+  const out = replay({ from, nights, existing, players });
+  const ops: Op[] = out.events.map(({ playerId, ...e }) => ({ kind: "set" as const, path: ["players", playerId, "ratingEvents", eventId(e.tid, e.matchId)], data: e as unknown as Record<string, unknown> }));
+  for (const [id, r] of Object.entries(out.players)) {
+    const now = players[id];
+    if (now && (now.rating !== r.rating || now.ratedMatches !== r.ratedMatches)) {
+      ops.push({ kind: "update", path: ["players", id], data: { rating: r.rating, ratedMatches: r.ratedMatches } });
+    }
+  }
+  for (const o of out.obsolete) ops.push({ kind: "delete", path: ["players", o.playerId, "ratingEvents", o.id] });
+  ops.push({ kind: "update", path: ["ratings", "state"], data: Object.fromEntries(Object.keys(stale).map((tid) => [`stale.${tid}`, deleteField()])) });
+  return ops;
+}
+
+/** Commits the writes in order, `chunk` at a time (Firestore allows 500 per batch). */
+export async function commitOps(ops: Op[], chunk = 450): Promise<void> {
+  for (let i = 0; i < ops.length; i += chunk) {
+    const batch = writeBatch(db);
+    for (const op of ops.slice(i, i + chunk)) {
+      const ref = doc(db, op.path.join("/"));
+      if (op.kind === "set") batch.set(ref, op.data!);
+      else if (op.kind === "update") batch.update(ref, op.data as Record<string, any>);
+      else batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
+/** Brings every rating up to date with the finalized nights. Returns how many events it wrote. */
+export async function recalculate(chunk = 450): Promise<number> {
+  const ops = await planRecalculation();
+  await commitOps(ops, chunk);
+  return ops.filter((o) => o.kind === "set").length;
 }

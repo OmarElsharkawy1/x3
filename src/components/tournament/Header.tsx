@@ -73,7 +73,7 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
   return (
     <form className="card stack" onSubmit={async (e) => {
       e.preventDefault();
-      try { await updateTournament(t.id, v); onDone(); } catch { setErr("Couldn't save. Check your connection and try again."); }
+      try { await updateTournament(t, v); onDone(); } catch { setErr("Couldn't save. Check your connection and try again."); }
     }}>
       <div className="grid2">
         <label className="field"><span>Name</span><input id="dName" type="text" value={v.name} maxLength={60} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>

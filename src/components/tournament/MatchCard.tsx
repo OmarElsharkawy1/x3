@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { saveScore, saveTiebreak } from "../../data/api";
+import { saveScore, saveTiebreak, type NightRef } from "../../data/api";
 import { hasResult } from "../../lib/standings";
 import { labelFor } from "../../lib/teamPlayers";
 import type { Match } from "../../lib/types";
@@ -11,8 +11,8 @@ import { teamName, type Labels } from "./shared";
  * and keeps the typed box unsaved until the pair is valid. A typed value stays in use until the
  * saved score catches up, so a fast second box is checked against the first box's new value.
  */
-export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isAdmin, uid, waiting, scoreError }: {
-  tid: string; m: Match; label: string; chip: string; t1: string | null; t2: string | null; ph?: [string, string];
+export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdmin, uid, waiting, scoreError }: {
+  t: NightRef; m: Match; label: string; chip: string; t1: string | null; t2: string | null; ph?: [string, string];
   labels: Labels; isAdmin: boolean; uid: string; waiting?: string;
   scoreError?: (a: number | null, b: number | null) => string | null;
 }) {
@@ -30,7 +30,7 @@ export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isA
   const status = done ? "Final score" : ready ? (isAdmin ? "Enter games" : "Not played yet") : waiting ?? "";
   const toVal = (raw: string) => (raw === "" ? null : Math.max(0, Math.min(99, Math.floor(+raw))));
   const saved = (k: 1 | 2) => (k === 1 ? m.score1 : m.score2);
-  const save = (k: 1 | 2, v: number | null) => saveScore(tid, m, k, v, uid, ko ? [t1, t2] : undefined).catch(console.error);
+  const save = (k: 1 | 2, v: number | null) => saveScore(t, m, k, v, uid, ko ? [t1, t2] : undefined).catch(console.error);
   // Drop a typed value once the match's saved score equals it.
   useEffect(() => {
     setDraft((d) => {
@@ -78,8 +78,8 @@ export default function MatchCard({ tid, m, label, chip, t1, t2, ph, labels, isA
       {ko && done && m.score1 === m.score2 && ready && (
         <div className="tb">
           {isAdmin ? <>Level on games. Who won the tiebreak?
-            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 1, uid)}>{teamName(labels, t1)}</button>
-            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => saveTiebreak(tid, m, 2, uid)}>{teamName(labels, t2)}</button>
+            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => saveTiebreak(t, m, 1, uid)}>{teamName(labels, t1)}</button>
+            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => saveTiebreak(t, m, 2, uid)}>{teamName(labels, t2)}</button>
           </> : m.tiebreakWinner ? <>Won on tiebreak</> : <>Level on games, tiebreak pending</>}
         </div>
       )}

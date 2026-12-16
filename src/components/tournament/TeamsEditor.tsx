@@ -70,7 +70,7 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
           <TeamPlayersFields n={n} groups={groups} values={seats} onChange={setSeats} players={clubPlayers ?? []} online={online}
             hints={hints} onAdd={(name) => addPlayer(t.clubId, uid, name)} />
           <div className="row">
-            <button className="btn primary" onClick={async () => { await saveTeamPlayers(t.id, toPlayerIds(seats, n)); setEditing(false); flash("Teams saved"); }}>Save teams</button>
+            <button className="btn primary" onClick={async () => { await saveTeamPlayers(t, toPlayerIds(seats, n)); setEditing(false); flash("Teams saved"); }}>Save teams</button>
             <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
             {confirm !== "reset"
               ? <button className="btn danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>

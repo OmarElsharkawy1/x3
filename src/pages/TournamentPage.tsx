@@ -77,7 +77,7 @@ function MatchesTab({ t, teams, matches, labels, isAdmin, uid }: { t: Tournament
             closed={closed.has(`r${r}`)} onToggle={() => toggle(`r${r}`)}
             rest={rest ? <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span> : undefined}>
             {ms.map((m) => (
-              <MatchCard key={m.id} tid={t.id} m={m} label={`Group ${m.group} · Court ${m.court}`} chip={m.group!}
+              <MatchCard key={m.id} t={t} m={m} label={`Group ${m.group} · Court ${m.court}`} chip={m.group!}
                 t1={m.team1} t2={m.team2} labels={labels} isAdmin={isAdmin} uid={uid} />
             ))}
           </Slot>
@@ -85,12 +85,12 @@ function MatchesTab({ t, teams, matches, labels, isAdmin, uid }: { t: Tournament
       })}
       <Slot id="sf" time={slotTime(t.startTime, t.matchMinutes, R)} label="Semi-finals" ms={kos("SF1", "SF2")}
         closed={closed.has("sf")} onToggle={() => toggle("sf")}>
-          {by("SF1") && <MatchCard tid={t.id} m={by("SF1")!} label={`SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`} chip="ko" t1={b.sf1[0]} t2={b.sf1[1]} ph={["1st Group A", "2nd Group B"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
-          {by("SF2") && <MatchCard tid={t.id} m={by("SF2")!} label={`SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`} chip="ko" t1={b.sf2[0]} t2={b.sf2[1]} ph={["1st Group B", "2nd Group A"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
+          {by("SF1") && <MatchCard t={t} m={by("SF1")!} label={`SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`} chip="ko" t1={b.sf1[0]} t2={b.sf1[1]} ph={["1st Group A", "2nd Group B"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
+          {by("SF2") && <MatchCard t={t} m={by("SF2")!} label={`SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`} chip="ko" t1={b.sf2[0]} t2={b.sf2[1]} ph={["1st Group B", "2nd Group A"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
       </Slot>
       <Slot id="f" time={slotTime(t.startTime, t.matchMinutes, R + 1)} label="Final" ms={kos("F")}
         closed={closed.has("f")} onToggle={() => toggle("f")}>
-          {by("F") && <MatchCard tid={t.id} m={by("F")!} label={`Final · Court ${t.knockoutCourts.final}`} chip="ko" t1={b.final[0]} t2={b.final[1]} ph={["Winner SF1", "Winner SF2"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for semis" />}
+          {by("F") && <MatchCard t={t} m={by("F")!} label={`Final · Court ${t.knockoutCourts.final}`} chip="ko" t1={b.final[0]} t2={b.final[1]} ph={["Winner SF1", "Winner SF2"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for semis" />}
       </Slot>
       {b.champion && (
         <div className="champ"><span className="trophy">1</span><div><small>Champions</small><b>{labelFor(labels, b.champion)?.lines.join(" & ")}</b></div></div>

@@ -8,6 +8,13 @@ service cloud.firestore {
     function isAdmin(clubId) {
       return signedIn() && exists(/databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid));
     }
+    // An admin of any club: the one on their own user record (users can name any club there,
+    // so the admin record is what counts). Ratings cross clubs: one night can include players
+    // from other clubs, and a recalculation replays every club's nights.
+    function isAnyAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && isAdmin(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("clubId", "none"));
+    }
     function tournamentClub(tid) {
       return get(/databases/$(database)/documents/tournaments/$(tid)).data.clubId;
     }
@@ -131,12 +138,32 @@ service cloud.firestore {
         && request.resource.data.rating == 1000 && request.resource.data.ratedMatches == 0
         && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid
         && nameLockedBy(request.resource.data.nameKey, playerId);
-      // The writer is an admin of the club that added the player, or of the club the edit names.
-      allow update: if canEditPlayer(request.resource.data)
+      // Ratings: any club's admin, and only the rating fields.
+      // Otherwise the writer is an admin of the club that added the player, or of the club the edit names.
+      allow update: if (isAnyAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["rating", "ratedMatches"])
+          && request.resource.data.rating is number
+          && request.resource.data.ratedMatches is int && request.resource.data.ratedMatches >= 0)
+        || canEditPlayer(request.resource.data)
         && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
         && (request.resource.data.nameKey == resource.data.nameKey
             || nameLockedBy(request.resource.data.nameKey, playerId));
       allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0;
+
+      // One per player per rated match (src/lib/rating.ts). Public, like the rankings.
+      match /ratingEvents/{eventId} {
+        allow read: if true;
+        allow write: if isAnyAdmin();
+      }
+    }
+    // A recalculation reads every event from a date on.
+    match /{path=**}/ratingEvents/{eventId} {
+      allow read: if true;
+    }
+    // ratings/state: which finalized nights changed since their ratings were worked out.
+    match /ratings/{docId} {
+      allow read: if true;
+      allow write: if docId == "state" && isAnyAdmin();
     }
 
     // "Which teams is this player on?" (Players page, before deleting). Teams are public anyway.
@@ -158,7 +185,8 @@ service cloud.firestore {
                     && request.resource.data.clubId == resource.data.clubId
                     && validFormat(request.resource.data)
                     && request.resource.data.get("format", "") == resource.data.get("format", "");
-      allow delete: if isAdmin(resource.data.clubId);
+      // A finalized night counts for the ratings: undo finalize before deleting it.
+      allow delete: if isAdmin(resource.data.clubId) && !("finalizedAt" in resource.data);
 
       match /teams/{teamId} {
         allow read: if true;

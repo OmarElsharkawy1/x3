@@ -17,6 +17,7 @@ import {
 } from "@firebase/rules-unit-testing";
 import {
   collection,
+  collectionGroup,
   deleteDoc,
   doc,
   getDoc,
@@ -29,7 +30,9 @@ import {
   writeBatch,
   type Firestore,
 } from "firebase/firestore";
-import type { Match, Tournament } from "../../src/lib/types";
+import type { Match, Team, Tournament } from "../../src/lib/types";
+import { CUP_SEATS } from "../../src/lib/cup";
+import { replay, type Ratings } from "../../src/lib/rating";
 
 // api.ts imports `db` from src/firebase. Swap it for the emulator connection
 // of whoever is "signed in" in the current test step.
@@ -967,5 +970,187 @@ describe("money", () => {
     const sara = as(SARA);
     await assertFails(getDoc(doc(sara, night(clubId, t.id))));
     expect(await peek(`clubs/${clubId}/moneyAccess/sara`)).toBeDefined();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+
+describe("ratings", () => {
+  const KARIM: Person = { uid: "karim", email: "karim@example.com", displayName: "Karim" };
+
+  /** Players written directly (as if added from the Players page), all at 1000. */
+  async function seedPlayers(clubId: string, prefix: string, n: number): Promise<string[]> {
+    const ids = Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore() as unknown as Firestore;
+      for (const id of ids) {
+        await setDoc(doc(db, "players", id), { name: `Player ${id}`, nameKey: id, clubId, rating: 1000, ratedMatches: 0, uid: null, createdBy: "seed" });
+      }
+    });
+    return ids;
+  }
+  /** Gives every group match a score: team 1 wins 6–(i mod 6), or 4–(i mod 4) on an 8/10-team night. */
+  async function scoreGroups(tid: string, cup: boolean) {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore() as unknown as Firestore;
+      const ms = await getDocs(collection(db, "tournaments", tid, "matches"));
+      let i = 0;
+      for (const d of ms.docs) {
+        if (d.data().stage !== "group") continue;
+        await updateDoc(d.ref, cup ? { score1: 6, score2: i % 6 } : { score1: 4, score2: i % 4 });
+        i++;
+      }
+    });
+  }
+  async function night(db: Firestore, tid: string) {
+    const [t, teams, matches] = await Promise.all([
+      loadTournament(db, tid),
+      getDocs(collection(db, "tournaments", tid, "teams")),
+      getDocs(collection(db, "tournaments", tid, "matches")),
+    ]);
+    return {
+      t,
+      teams: teams.docs.map((d) => ({ id: d.id, ...d.data() }) as Team),
+      matches: matches.docs.map((d) => ({ id: d.id, ...d.data() }) as Match),
+    };
+  }
+  /** Every player's stored rating and rated matches. */
+  async function ratings(): Promise<Ratings> {
+    const out: Ratings = {};
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const ps = await getDocs(collection(ctx.firestore() as unknown as Firestore, "players"));
+      ps.forEach((d) => { out[d.id] = { rating: d.data().rating, ratedMatches: d.data().ratedMatches }; });
+    });
+    return out;
+  }
+  /** What finalizing only `nights` from scratch would give everyone (the unit-tested replay as the oracle). */
+  function fresh(ids: string[], nights: Awaited<ReturnType<typeof night>>[]): Ratings {
+    const start = Object.fromEntries(ids.map((id) => [id, { rating: 1000, ratedMatches: 0 }]));
+    const done = nights.map((n) => ({ ...n, t: { ...n.t, finalizedAt: n.t.finalizedAt ?? 1 } }));
+    return { ...start, ...replay({ from: "2000-01-01", nights: done, existing: [], players: start }).players };
+  }
+  /** A 10-team night in Omar's club with 20 seeded players and every group match scored. */
+  async function tenTeamNight(clubId: string, ids: string[], date = "2026-12-10") {
+    const seats = ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"];
+    const teamPlayers = Object.fromEntries(seats.map((s, i) => [s, [ids[2 * i], ids[2 * i + 1]]]));
+    as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, { ...newTournament(5), date, teamPlayers });
+    await scoreGroups(tid, false);
+    return tid;
+  }
+
+  it("an admin of only the second club finalizes a cup night that includes a player from the first club", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    const [courtPlayer] = await seedPlayers(c1, "court", 1);
+    const c2 = await startClub(KARIM, "SH-Padel");
+    const padel = await seedPlayers(c2, "padel", 23);
+    const ids = [courtPlayer, ...padel];
+    const teamPlayers = Object.fromEntries(CUP_SEATS.map((s, i) => [s, [ids[2 * i], ids[2 * i + 1]]]));
+    const karim = as(KARIM);
+    const tid = await api.createTournament(c2, KARIM.uid, { ...newTournament(4), format: "cup12", teamPlayers });
+    await scoreGroups(tid, true);
+    await assertSucceeds(api.finalizeNight(await loadTournament(karim, tid)));
+
+    const p = (await peek(`players/${courtPlayer}`))!;
+    expect(p.rating).not.toBe(1000);
+    expect(p.ratedMatches).toBe(2);
+    expect(await count(`players/${courtPlayer}/ratingEvents`)).toBe(2);
+    expect((await peek(`tournaments/${tid}`))!.finalizedAt).toBeDefined();
+    expect((await peek("ratings/state"))!.stale).toEqual({});
+    expect(await ratings()).toEqual(fresh(ids, [await night(karim, tid)]));
+  });
+
+  it("guests and outsiders can't write ratings; anyone can read them", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    const ids = await seedPlayers(c1, "p", 20);
+    const tid = await tenTeamNight(c1, ids);
+    await api.finalizeNight(await loadTournament(as(OMAR), tid));
+
+    const guest = asGuest();
+    await assertSucceeds(getDoc(doc(guest, "ratings", "state")));
+    const events = await assertSucceeds(getDocs(query(collectionGroup(guest, "ratingEvents"), where("date", ">=", "2026-12-01"))));
+    expect(events.size).toBe(80); // 20 group matches × 4 players
+    for (const db of [guest, as(EVE)]) {
+      await assertFails(setDoc(doc(db, "players", "p1", "ratingEvents", "x"), { date: "2026-12-10" }));
+      await assertFails(updateDoc(doc(db, "players", "p1"), { rating: 2000 }));
+      await assertFails(setDoc(doc(db, "ratings", "state"), { stale: {} }));
+    }
+    // Naming Omar's club on your own user record doesn't make you its admin.
+    const eve = as(EVE);
+    await setDoc(doc(eve, "users", "eve"), { clubId: c1 });
+    await assertFails(updateDoc(doc(eve, "players", "p1"), { rating: 2000 }));
+    await assertFails(setDoc(doc(eve, "ratings", "state"), { stale: {} }));
+  });
+
+  it("a finalized night can't be deleted; undo takes it out of the ratings and then it can", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    const ids = await seedPlayers(c1, "p", 20);
+    const tid = await tenTeamNight(c1, ids);
+    const omar = as(OMAR);
+    await api.finalizeNight(await loadTournament(omar, tid));
+    expect((await peek("players/p1"))!.ratedMatches).toBe(4);
+    await assertFails(api.deleteTournament(tid));
+
+    await api.undoFinalize(await loadTournament(omar, tid));
+    expect(await peek("players/p1")).toMatchObject({ rating: 1000, ratedMatches: 0 });
+    expect(await count("players/p1/ratingEvents")).toBe(0);
+    expect((await peek(`tournaments/${tid}`))!.finalizedAt).toBeUndefined();
+    await assertSucceeds(api.deleteTournament(tid));
+  });
+
+  it("edits on a finalized night mark it stale, and recalculating gives a fresh finalize's ratings", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    await addAdmin(OMAR, c1, SARA);
+    const ids = await seedPlayers(c1, "p", 20);
+    const tid = await tenTeamNight(c1, ids);
+    await api.finalizeNight(await loadTournament(as(OMAR), tid));
+
+    const sara = as(SARA);
+    const t = await loadTournament(sara, tid);
+    await assertSucceeds(api.saveScore(t, await loadMatch(sara, tid, "A-r0-0"), 2, 4, "sara"));
+    expect((await peek("ratings/state"))!.stale).toEqual({ [tid]: "2026-12-10" });
+    // Moving the night earlier means replaying from the earlier date.
+    await assertSucceeds(api.updateTournament(t, { date: "2026-12-08" }));
+    expect((await peek("ratings/state"))!.stale).toEqual({ [tid]: "2026-12-08" });
+    // A name change alone doesn't touch the ratings.
+    await api.updateTournament({ ...t, date: "2026-12-08" }, { name: "Renamed" });
+    expect((await peek("ratings/state"))!.stale).toEqual({ [tid]: "2026-12-08" });
+
+    await assertSucceeds(api.recalculate());
+    expect((await peek("ratings/state"))!.stale).toEqual({});
+    expect(await ratings()).toEqual(fresh(ids, [await night(sara, tid)]));
+  });
+
+  it("undo on the earlier of two finalized nights re-rates the later one", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    const ids = await seedPlayers(c1, "p", 20);
+    const first = await tenTeamNight(c1, ids, "2026-12-10");
+    const second = await tenTeamNight(c1, [...ids].reverse(), "2026-12-12");
+    const omar = as(OMAR);
+    await api.finalizeNight(await loadTournament(omar, first));
+    await api.finalizeNight(await loadTournament(omar, second));
+    expect(await ratings()).toEqual(fresh(ids, [await night(omar, first), await night(omar, second)]));
+
+    await api.undoFinalize(await loadTournament(omar, first));
+    expect(await ratings()).toEqual(fresh(ids, [await night(omar, second)]));
+    expect(await count("players/p1/ratingEvents")).toBe(4);
+  });
+
+  it("a recalculation interrupted part-way gives the clean result when run again", async () => {
+    const c1 = await startClub(OMAR, "SH-Court");
+    const ids = await seedPlayers(c1, "p", 20);
+    const tid = await tenTeamNight(c1, ids);
+    const omar = as(OMAR);
+    await api.finalizeNight(await loadTournament(omar, tid));
+    const t = await loadTournament(omar, tid);
+    await api.saveScore(t, await loadMatch(omar, tid, "A-r0-0"), 2, 4, OMAR.uid);
+    await api.saveScore(t, await loadMatch(omar, tid, "B-r1-1"), 1, 0, OMAR.uid);
+
+    const ops = await api.planRecalculation();
+    expect(ops.length).toBeGreaterThan(20);
+    await api.commitOps(ops.slice(0, 10), 5); // stops after two small batches
+    expect(await api.recalculate(5)).toBe(80);
+    expect((await peek("ratings/state"))!.stale).toEqual({});
+    expect(await ratings()).toEqual(fresh(ids, [await night(omar, tid)]));
   });
 });
