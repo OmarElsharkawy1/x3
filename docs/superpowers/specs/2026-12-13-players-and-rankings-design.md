@@ -1,6 +1,6 @@
 # Players and rankings: design
 
-Status: phase 1 (players) built and live; phase 2 (ratings, rankings) not built. Date: 2026-12-13.
+Status: phase 1 (players) and phase 2 (ratings, rankings) built and live (phase 2 on 2026-12-16, plan `docs/superpowers/plans/2026-12-16-ratings-phase-2.md`, whose Rulings record where it differs from this doc, e.g. staleness lives in `ratings/state`, not on tournaments). Date: 2026-12-13.
 
 > **Update 2026-12-14 (Omar's decisions):** every club shares **one player list** and there is **one global ranking**.
 > Names are unique across all clubs, the lock is the top-level `playerNames/{nameKey}`, and the Rankings page is a

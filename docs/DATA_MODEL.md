@@ -37,6 +37,20 @@ players/{playerId}                  read: anyone · one list shared by every clu
   uid (null until accounts exist), createdBy, createdAt
   editedInClub                      the club an admin last renamed from
   · any club's admins add or rename; only the home club's admins delete (and only with 0 rated matches)
+  · rating and ratedMatches are written only by recalculate() (any club's admin may write those two fields)
+
+  players/{playerId}/ratingEvents/{tid}_{matchId}   read: anyone · write: any club's admin
+    one per player per rated match; the id makes a re-run overwrite, never duplicate
+    tid, matchId, date (the night's), key ("{date}T{startTime}~{tid}~{slot 00}~{court}": replay order)
+    before, after, delta (rating, to 0.1), nBefore (ratedMatches before it), k (48 or 32)
+    gamesFor, gamesAgainst (the score from this player's side), tiebreak: "won" | "lost" | missing
+    share, expected (4 decimals), teammateId, opponentIds [id, id], playerId
+    · recalculating from date D restores each player to the before/nBefore of their first event on or after D
+
+ratings/state                       read: anyone · write: any club's admin
+  stale: { [tid]: "YYYY-MM-DD" }    finalized nights changed since they were rated (a score, tiebreak, players,
+                                    date or start time), with the date to replay from; finalize and undo write it too,
+                                    and recalculate() deletes the entries it read once it has written everything
 
 playerNames/{nameKey}               read: signed in · the name's uniqueness lock, across all clubs
   playerId
@@ -51,6 +65,7 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
                                     (4 groups of 3, first to 6 games); set at creation, never changed
   knockoutCourts: { sf1: 2, sf2: 3, final: 2 }
   status: "active" | "completed", createdBy, createdAt, updatedAt
+  finalizedAt                       set = the night counts for the ratings; a finalized night can't be deleted
 
   tournaments/{tid}/teams/{A1..A5, B1..B5}      8/10-team nights
   tournaments/{tid}/teams/{A1..A3, …, D1..D3}   the cup
@@ -68,13 +83,12 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
     updatedBy
 ```
 
-Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.
+Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share Elo) when a night is finalized or the rankings are recalculated, and stored on the players with one event per match. Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.
 
 ## How it grows into the full SRS model (no migration)
 
 | Planned | Added as |
 |---|---|
-| Ratings (phase 2) | `players/{id}/ratingEvents/{tid}_{matchId}`; tournaments get `finalizedAt`, `ratingsStale` |
 | Club membership, strikes, suspensions | `clubs/{cid}/members/{playerId}` + `/strikes` (per club) |
 | Seasons | `clubs/{cid}/seasons/{sid}` + `/results/{playerId}`; members get `seasonStartRating` |
 | Applications, payments | `tournaments/{tid}/applications`, `tournaments/{tid}/payments` |
