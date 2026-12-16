@@ -172,6 +172,16 @@ export function useAllPlayers(on = true): Player[] | null {
   return list;
 }
 
+/** Live: ratings/state's stale nights ({ [tid]: date to replay from }). null while loading. */
+export function useRatingsState(): Record<string, string> | null {
+  const [stale, setStale] = useState<Record<string, string> | null>(null);
+  useEffect(() => onSnapshot(doc(db, "ratings", "state"), (s) => setStale((s.exists() && s.data().stale) || {}), (e) => {
+    console.error(e);
+    setStale({});
+  }), []);
+  return stale;
+}
+
 export interface AdminRow { uid: string; role: string; email: string; displayName: string }
 export interface InviteRow { email: string }
 

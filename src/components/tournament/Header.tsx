@@ -84,7 +84,9 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
       {err && <div className="banner err">{err}</div>}
       <div className="row">
         <button className="btn primary" type="submit">Save details</button>
-        {!confirmDel
+        {t.finalizedAt != null
+          ? <span className="muted small" style={{ marginLeft: "auto" }}>A finalized night can't be deleted. Undo finalize first.</span>
+          : !confirmDel
           ? <button className="btn danger" type="button" onClick={() => setConfirmDel(true)} style={{ marginLeft: "auto" }}>Delete tournament</button>
           : <span className="confirm" style={{ marginLeft: "auto" }}>Delete this tournament and all its scores?
               <button className="btn danger sm" type="button" onClick={async () => { await deleteTournament(t.id); nav("/"); }}>Delete</button>

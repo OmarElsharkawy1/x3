@@ -21,6 +21,8 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
   const [confirm, setConfirm] = useState<null | "format" | "reset">(null);
   const [wantN, setWantN] = useState<TeamsPerGroup>(n);
   const anyScores = matches.some((m) => m.score1 != null || m.score2 != null);
+  // A finalized night counts for the ratings: no reset or size switch until it's taken back out.
+  const locked = t.finalizedAt != null;
   const seat5Players = teams.some((x) => x.slot === 5 && (x.playerIds?.length ?? 0) > 0);
   const losesPlayers = (k: TeamsPerGroup) => k === 4 && seat5Players;
 
@@ -47,7 +49,7 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h2>Teams</h2>
         <div className="row">
-          {allowFormatSwitch && (
+          {allowFormatSwitch && !locked && (
             <div className="seg" role="group" aria-label="Tournament size">
               <button type="button" aria-pressed={n === 4} onClick={() => pickFormat(4)}>8 teams</button>
               <button type="button" aria-pressed={n === 5} onClick={() => pickFormat(5)}>10 teams</button>
@@ -72,14 +74,14 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
           <div className="row">
             <button className="btn primary" onClick={async () => { await saveTeamPlayers(t, toPlayerIds(seats, n)); setEditing(false); flash("Teams saved"); }}>Save teams</button>
             <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
-            {confirm !== "reset"
+            {locked ? null : confirm !== "reset"
               ? <button className="btn danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>
               : <span className="confirm" style={{ marginLeft: "auto" }}>Remove all players and scores?
                   <button className="btn danger sm" onClick={async () => { await resetTeams(t); setConfirm(null); setSeats({}); setHints({}); flash("Teams reset"); }}>Yes, reset</button>
                   <button className="btn sm" onClick={() => setConfirm(null)}>Keep</button>
                 </span>}
           </div>
-          <p className="muted small">Changing a team's players keeps its scores.</p>
+          <p className="muted small">Changing a team's players keeps its scores.{locked && " The night is finalized, so the rankings will ask to be recalculated."}</p>
         </>
       )}
     </div>
@@ -90,6 +92,7 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
 export function ClearScores({ t, matches, flash }: { t: Tournament; matches: Match[]; flash: (m: string) => void }) {
   const [confirm, setConfirm] = useState(false);
   const anyScores = matches.some((m) => m.score1 != null || m.score2 != null);
+  if (t.finalizedAt != null) return null; // a finalized night keeps its scores
   return (
     <div className="row">
       {!confirm

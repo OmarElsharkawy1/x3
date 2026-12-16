@@ -17,6 +17,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  waitForPendingWrites,
   where,
   writeBatch,
   type DocumentReference,
@@ -505,6 +506,9 @@ export type Op = { kind: "set" | "update" | "delete"; path: string[]; data?: Rec
  * Event ids are fixed, so running the same writes again (after an interruption) gives the same result.
  */
 export async function planRecalculation(): Promise<Op[]> {
+  // This device's own edits (a score just typed) must be on the server before it's read,
+  // or the replay would use the old score and still clear the night's stale mark.
+  await fromServer(waitForPendingWrites(db));
   const state = await fromServer(getDocFromServer(ratingsState()));
   const stale: Record<string, string> = (state.exists() && state.data().stale) || {};
   const dates = Object.values(stale).filter((d) => typeof d === "string" && d).sort();

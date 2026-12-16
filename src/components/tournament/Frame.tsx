@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { Match, Team, Tournament } from "../../lib/types";
 import Header from "./Header";
+import RatingsBar, { StaleBanner } from "./RatingsBar";
 import type { Labels } from "./shared";
 
 export type Tab = "matches" | "standings" | "teams" | "money";
@@ -18,6 +19,7 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
 }) {
   const [tab, setTab] = useState<Tab>(() => (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) as Tab : "matches"));
   const [toast, setToast] = useState<string | null>(null);
+  const [rating, setRating] = useState(false); // a finalize or undo is running on this device
   const go = (x: Tab) => { setTab(x); history.replaceState(null, "", `#${x}`); };
   const tabs = canMoney ? TABS : TABS.filter((x) => x !== "money");
   const shown: Tab = tabs.includes(tab) ? tab : "matches";
@@ -26,12 +28,14 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
   return (
     <>
       <Header t={t} teams={teams} matches={matches} labels={labels} isAdmin={isAdmin} flash={flash} subtitle={subtitle} endTime={endTime} />
+      {isAdmin && <StaleBanner t={t} flash={flash} hidden={rating} />}
       <div className="tabs" role="tablist">
         {tabs.map((x) => (
           <button key={x} role="tab" aria-selected={shown === x} onClick={() => go(x)}>{TAB_NAMES[x]}</button>
         ))}
       </div>
       {children(shown, flash)}
+      {isAdmin && shown === "matches" && <RatingsBar t={t} teams={teams} matches={matches} flash={flash} onBusy={setRating} />}
       {!isAdmin && (
         <p className="muted small">
           Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}
