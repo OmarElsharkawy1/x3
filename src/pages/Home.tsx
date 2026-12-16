@@ -26,6 +26,7 @@ function SignIn({ error }: { error: string | null }) {
           setBusy(true); setErr(null);
           try { await signInWithGoogle(); } catch (e) { setErr(friendlyAuthError(e)); } finally { setBusy(false); }
         }}>Sign in with Google</button>
+        <Link className="btn" to="/rankings">See the player rankings</Link>
         {err && <div className="banner err">{err}</div>}
       </div>
     </div>
@@ -42,7 +43,7 @@ function NoClub() {
       <div className="card stack">
         <h2>You're not an organizer yet</h2>
         <p>Only people the organizers invite can manage tournaments here. Ask an organizer to invite <b>{s.user?.email}</b> from their Admins page, then sign in again.</p>
-        <p className="muted small">Here for the scores? Open the tournament link you were sent. You don't need to sign in for that.</p>
+        <p className="muted small">Here for the scores? Open the tournament link you were sent, or see the <Link to="/rankings">player rankings</Link>. You don't need to sign in for either.</p>
         <div><button className="btn" onClick={() => signOut()}>Sign out</button></div>
       </div>
     </div>
@@ -61,6 +62,7 @@ function Dashboard() {
           <h1>Tournaments</h1>
         </div>
         <div className="row">
+          <Link className="btn" to="/rankings">Rankings</Link>
           {canMoney && <Link className="btn" to="/finances">Finances</Link>}
           <Link className="btn primary" to="/new">+ New tournament</Link>
         </div>

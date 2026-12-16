@@ -36,6 +36,7 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
       </div>
       {children(shown, flash)}
       {isAdmin && shown === "matches" && <RatingsBar t={t} teams={teams} matches={matches} flash={flash} onBusy={setRating} />}
+      <div><Link className="btn" to="/rankings">Player rankings</Link></div>
       {!isAdmin && (
         <p className="muted small">
           Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}

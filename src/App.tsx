@@ -10,6 +10,8 @@ import TournamentPage from "./pages/TournamentPage";
 import Admins from "./pages/Admins";
 import Players from "./pages/Players";
 import Finances from "./pages/Finances";
+import Rankings from "./pages/Rankings";
+import PlayerHistory from "./pages/PlayerHistory";
 import InstallHint from "./components/InstallHint";
 import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
 import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
@@ -66,6 +68,8 @@ export default function App() {
           <Route path="/admins" element={<Admins />} />
           <Route path="/players" element={<Players />} />
           <Route path="/finances" element={<Finances />} />
+          <Route path="/rankings" element={<Rankings />} />
+          <Route path="/rankings/p/:playerId" element={<PlayerHistory />} />
           <Route path="/t/:id" element={<TournamentPage />} />
           <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><Link className="btn" to="/">Go home</Link></div></div>} />
         </Routes>

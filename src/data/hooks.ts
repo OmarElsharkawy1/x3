@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, doc, documentId, getDocs, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
+import type { StoredEvent } from "../lib/rating";
 import type { Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
@@ -180,6 +181,24 @@ export function useRatingsState(): Record<string, string> | null {
     setStale({});
   }), []);
   return stale;
+}
+
+/**
+ * Live: a player's rating events, newest first, pageSize at a time. events is null while loading;
+ * more is null when every event is shown.
+ */
+export function usePlayerEvents(playerId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
+  const [shown, setShown] = useState(pageSize);
+  const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean } | null>(null);
+  useEffect(() => { setShown(pageSize); }, [playerId, pageSize]);
+  useEffect(() => onSnapshot(
+    // One extra tells whether there are more.
+    query(collection(db, "players", playerId, "ratingEvents"), orderBy("key", "desc"), limit(shown + 1)),
+    (s) => setState({ id: playerId, events: s.docs.slice(0, shown).map((d) => d.data() as StoredEvent), hasMore: s.docs.length > shown }),
+    (e) => { console.error(e); setState({ id: playerId, events: [], hasMore: false }); },
+  ), [playerId, shown]);
+  const mine = state?.id === playerId ? state : null;
+  return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null };
 }
 
 export interface AdminRow { uid: string; role: string; email: string; displayName: string }

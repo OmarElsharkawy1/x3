@@ -4,6 +4,7 @@ import { deleteTournament, updateTournament } from "../../data/api";
 import { slotTime } from "../../lib/schedule";
 import { hasResult } from "../../lib/standings";
 import { renderScheduleImage, shareOrDownload } from "../../lib/exportImage";
+import { shareLink } from "../../lib/shareLink";
 import type { Match, Team, Tournament } from "../../lib/types";
 import type { Labels } from "./shared";
 import MinutesInput from "../MinutesInput";
@@ -21,12 +22,7 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
   const total = matches.length || 1;
   const dateStr = new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
 
-  const share = async () => {
-    const url = `${location.origin}/t/${t.id}`;
-    const nav = navigator as any;
-    if (nav.share) { try { await nav.share({ title: t.name, text: `${t.name} – live scores`, url }); return; } catch { /* fall through */ } }
-    try { await navigator.clipboard.writeText(url); flash("Link copied"); } catch { prompt("Copy this link", url); }
-  };
+  const share = () => shareLink(`${location.origin}/t/${t.id}`, t.name, `${t.name} – live scores`, flash);
 
   const exportImg = async () => {
     setBusyImg(true);
