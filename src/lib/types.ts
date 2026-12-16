@@ -17,6 +17,8 @@ export interface Tournament {
   format?: "cup12";
   knockoutCourts: { sf1: number; sf2: number; final: number };
   status: "active" | "completed";
+  /** Set when an admin finalizes the night: its matches count for the ratings, and it can't be reset or deleted. */
+  finalizedAt?: unknown;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
