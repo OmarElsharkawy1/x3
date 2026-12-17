@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
-  FUND, FUND_NAME, defaultFee, payers, shares, splitError, splitFor, summarize, totals, weekdayOf,
+  FUND, FUND_NAME, defaultFee, listPayers, paidKeys, payers, shares, splitError, splitFor, summarize, totals, weekdayOf,
   type MoneyNight, type Split,
 } from "./money";
-import type { Team } from "./types";
+import type { Entry, Team } from "./types";
 
 const HAGAR = { to: "hagar", name: "Hagar Mohammed" };
 const OMAR = { to: "omar", name: "Omar Elsharkawy" };
@@ -130,5 +130,30 @@ describe("payers in a 12-team cup", () => {
     expect(list).toHaveLength(24);
     expect(list.filter((_, i) => i % 2 === 0).map((p) => p.key.slice(0, 2))).toEqual(
       ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3"]);
+  });
+});
+
+describe("money from the night's list", () => {
+  const E = (id: string, paid: boolean): Entry => ({ id, paid, clubId: "c", tid: "t", addedBy: "u" });
+  const names = new Map([["p1", "Omar Elsharkawy"], ["p2", "Ali Hassan"], ["p3", "Karim Saleh"]]);
+
+  it("lists one payer per list record, by name, with Unknown player for a deleted player", () => {
+    expect(listPayers([E("p1", true), E("gone", false), E("p2", false)], names)).toEqual([
+      { key: "p2", name: "Ali Hassan", onTeam: true },
+      { key: "p1", name: "Omar Elsharkawy", onTeam: true },
+      { key: "gone", name: "Unknown player", onTeam: true },
+    ]);
+  });
+  it("counts Paid from the list when the night has one, even if the money record has ticks", () => {
+    expect(paidKeys({ paid: ["p3", "A1#1"] }, [E("p1", true), E("p2", false), E("p3", false)])).toEqual(["p1"]);
+  });
+  it("keeps the money record's ticks on a night with no list", () => {
+    expect(paidKeys({ paid: ["A1#1", "A1#2"] }, [])).toEqual(["A1#1", "A1#2"]);
+  });
+  it("collects the fee for each paid player on the list", () => {
+    const night: MoneyNight = { id: "t", tournamentName: "Thursday", date: "2026-12-17", fee: 300, paid: ["p3"],
+      courts: 0, snacks: 0, other: 0, split: [fund()] };
+    const entries = [E("p1", true), E("p2", true), E("p3", false)];
+    expect(summarize([{ ...night, paid: paidKeys(night, entries) }]).collected).toBe(600);
   });
 });

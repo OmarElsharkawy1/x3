@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
@@ -296,6 +296,18 @@ export function useMoneyNights(clubId: string | undefined): MoneyNight[] | null 
         };
       }));
     }, () => setList([]));
+  }, [clubId]);
+  return list;
+}
+
+/** Every night's list records in a club (Paid ticks for the money pages), live. null while loading. */
+export function useClubEntries(clubId: string | undefined): Entry[] | null {
+  const [list, setList] = useState<Entry[] | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(query(collectionGroup(db, "entries"), where("clubId", "==", clubId)), (s) => {
+      setList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
+    }, (e) => { console.error(e); setList([]); });
   }, [clubId]);
   return list;
 }

@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import { useSessionContext } from "../session";
 import {
-  useAllPlayers, useClubTournaments, useMoneyAccess, useMoneyNights, useMoneyPeople, useMoneyRules, useTeamsOnce,
+  useAllPlayers, useClubEntries, useClubTournaments, useMoneyAccess, useMoneyNights, useMoneyPeople, useMoneyRules, useTeamsOnce,
 } from "../data/hooks";
 import { saveMoneyRules } from "../data/api";
-import { FUND, FUND_NAME, payers, shares, summarize, totals, WEEKDAYS, type MoneyNight, type Split } from "../lib/money";
+import { FUND, FUND_NAME, listPayers, paidKeys, payers, shares, summarize, totals, WEEKDAYS, type MoneyNight, type Split } from "../lib/money";
+import type { Entry } from "../lib/types";
 import SplitEditor from "../components/SplitEditor";
 import { egp } from "./MoneyTab";
 
@@ -23,26 +24,36 @@ export default function Finances() {
 }
 
 function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }) {
-  const nights = useMoneyNights(clubId);
+  const records = useMoneyNights(clubId);
   const tournaments = useClubTournaments(clubId);
   const players = useAllPlayers();
+  const allEntries = useClubEntries(clubId);
+  // Each night's list; a night with one counts Paid from it (Ruling 1).
+  const lists = useMemo(() => {
+    const m = new Map<string, Entry[]>();
+    (allEntries ?? []).forEach((e) => m.set(e.tid, [...(m.get(e.tid) ?? []), e]));
+    return m;
+  }, [allEntries]);
+  const nights = useMemo(() => (records && allEntries
+    ? records.map((n) => ({ ...n, paid: paidKeys(n, lists.get(n.id) ?? []) }))
+    : null), [records, allEntries, lists]);
 
   // Nights whose tournament still exists; a deleted one keeps its totals but has no owed list or link.
   const live = useMemo(() => (tournaments ? new Map(tournaments.map((t) => [t.id, t])) : null), [tournaments]);
-  const liveIds = useMemo(() => (nights && live ? nights.filter((n) => live.has(n.id)).map((n) => n.id) : []), [nights, live]);
+  const liveIds = useMemo(() => (nights && live ? nights.filter((n) => live.has(n.id) && !lists.has(n.id)).map((n) => n.id) : []), [nights, live, lists]);
   const teamsBy = useTeamsOnce(liveIds);
 
   const owed = useMemo(() => {
     if (!nights || !live) return null;
     // Until every night's teams are in, "Everyone has paid" would be wrong: keep showing Loading.
-    if (nights.some((n) => live.has(n.id) && n.fee > 0 && !teamsBy[n.id])) return null;
+    if (nights.some((n) => live.has(n.id) && n.fee > 0 && !lists.has(n.id) && !teamsBy[n.id])) return null;
     const names = new Map((players ?? []).map((p) => [p.id, p.name]));
     const by = new Map<string, { name: string; total: number; nights: string[] }>();
     for (const n of nights) {
-      const t = live.get(n.id), teams = teamsBy[n.id];
-      if (!t || !teams || n.fee <= 0) continue;
+      const t = live.get(n.id), teams = teamsBy[n.id], list = lists.get(n.id);
+      if (!t || (!list && !teams) || n.fee <= 0) continue;
       const paid = new Set(n.paid);
-      for (const p of payers(teams, t.teamsPerGroup, names, n.paid)) {
+      for (const p of list ? listPayers(list, names) : payers(teams!, t.teamsPerGroup, names, n.paid)) {
         if (paid.has(p.key)) continue;
         const k = p.key.includes("#") ? `name:${p.name}` : p.key; // typed teams have no player id
         const row = by.get(k) ?? { name: p.name, total: 0, nights: [] };
@@ -50,7 +61,7 @@ function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }
       }
     }
     return [...by.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
-  }, [nights, live, teamsBy, players]);
+  }, [nights, live, lists, teamsBy, players]);
 
   if (!nights) return <div className="center muted">Loading money…</div>;
   const sum = summarize(nights);

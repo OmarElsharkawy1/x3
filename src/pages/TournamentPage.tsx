@@ -57,7 +57,7 @@ export default function TournamentPage() {
         {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={uid} />}
         {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
         {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} entries={data.entries} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
-        {tab === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} />}
+        {tab === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} entries={data.entries} />}
       </>}
     </Frame>
   );

@@ -2,15 +2,18 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useSessionContext } from "../session";
 import { useAllPlayers, useMoneyNights, useMoneyPeople, useMoneyRules } from "../data/hooks";
 import { saveMoneyNight, setPaid, type MoneyNightCreate, type MoneyNightPatch } from "../data/api";
-import { defaultFee, FUND, payers, shares, splitFor, totals, type MoneyNight } from "../lib/money";
-import type { Player, Team, Tournament } from "../lib/types";
+import { defaultFee, FUND, listPayers, paidKeys, payers, shares, splitFor, totals, type MoneyNight } from "../lib/money";
+import type { Entry, Player, Team, Tournament } from "../lib/types";
 import SplitEditor from "../components/SplitEditor";
 
 /** Whole pounds with thousands separators; a loss shows a real minus sign. */
 export const egp = (n: number) => (n < 0 ? "−" : "") + Math.abs(n).toLocaleString("en-US");
 
-/** One night's money: fee and paid ticks, expenses, profit and who gets it. Only for people who can see money. */
-export default function MoneyTab({ t, teams, players }: { t: Tournament; teams: Team[]; players: Map<string, Player> }) {
+/**
+ * One night's money: fee and who paid, expenses, profit and who gets it. Only for people who can see money.
+ * A night with a list takes Paid from it (ticked on the Teams tab); older nights tick here.
+ */
+export default function MoneyTab({ t, teams, players, entries }: { t: Tournament; teams: Team[]; players: Map<string, Player>; entries: Entry[] }) {
   const s = useSessionContext();
   const uid = s.user?.uid ?? "";
   const nights = useMoneyNights(t.clubId);
@@ -43,10 +46,13 @@ export default function MoneyTab({ t, teams, players }: { t: Tournament; teams: 
   const save = (patch: MoneyNightPatch) => { setFailed(false); saveMoneyNight(t.clubId, key, patch, uid, create).catch(report); };
   const tick = (k: string, on: boolean) => { setFailed(false); setPaid(t.clubId, key, k, on, uid, create).catch(report); };
 
-  const list = payers(teams, t.teamsPerGroup, names, night.paid);
-  const paidSet = new Set(night.paid);
-  const { collected, expenses, profit } = totals(night);
-  const owed = night.fee * list.filter((p) => !paidSet.has(p.key)).length;
+  const hasList = entries.length > 0;
+  const paid = paidKeys(night, entries);
+  const list = hasList ? listPayers(entries, names) : payers(teams, t.teamsPerGroup, names, night.paid);
+  const paidSet = new Set(paid);
+  const { collected, expenses, profit } = totals({ ...night, paid });
+  const unpaid = list.filter((p) => !paidSet.has(p.key));
+  const owed = night.fee * unpaid.length;
   const amounts = shares(profit, night.split);
   const hasFund = night.split.some((r) => r.to === FUND);
 
@@ -58,10 +64,15 @@ export default function MoneyTab({ t, teams, players }: { t: Tournament; teams: 
         <h2>Player fees</h2>
         <PoundsField label="Fee per player (EGP)" value={night.fee} onSave={(fee) => save({ fee })} />
         <div className="money-sum">
-          Paid {night.paid.length} of {list.length} · Collected {egp(collected)} · Owed {egp(owed)}
+          Paid {paid.length} of {list.length} · Collected {egp(collected)} · Owed {egp(owed)}
         </div>
-        {list.length === 0
-          ? <p className="muted small">Add players to the teams to tick who paid.</p>
+        {hasList
+          ? <>
+              <p className="small">{unpaid.length ? <>Not paid yet: {unpaid.map((p) => p.name).join(", ")}</> : "Everyone has paid."}</p>
+              <p className="muted small">Tick who paid on the Teams tab.</p>
+            </>
+          : list.length === 0
+          ? <p className="muted small">Add the night's players on the Teams tab, then tick who paid there.</p>
           : <div className="paidlist">
               {list.map((p) => (
                 <label key={p.key} className="paidrow">

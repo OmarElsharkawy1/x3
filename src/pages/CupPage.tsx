@@ -35,7 +35,7 @@ export default function CupPage({ players, entries, canMoney, signedIn, ...p }: 
             {p.isAdmin && <ClearScores t={p.t} matches={p.matches} flash={flash} />}
           </div>
         )}
-        {tab === "money" && <MoneyTab t={p.t} teams={p.teams} players={players} />}
+        {tab === "money" && <MoneyTab t={p.t} teams={p.teams} players={players} entries={entries} />}
       </>}
     </Frame>
   );

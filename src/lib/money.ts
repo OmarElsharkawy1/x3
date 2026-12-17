@@ -1,6 +1,6 @@
 // Finances: each night's fee, paid players and expenses, and where the profit goes.
 // Stored privately under the club (clubs/{clubId}/money/{tournamentId}); see docs/DATA_MODEL.md.
-import type { Team, TeamsPerGroup } from "./types";
+import type { Entry, Team, TeamsPerGroup } from "./types";
 
 export const FUND = "fund";
 export const FUND_NAME = "Tournament fund";
@@ -57,6 +57,18 @@ export function payers(teams: Team[], n: TeamsPerGroup, names: Map<string, strin
   const onTeams = new Set(list.map((p) => p.key));
   paid.filter((k) => !onTeams.has(k)).forEach((k) => list.push({ key: k, name: names.get(k) ?? "Removed player", onTeam: false }));
   return list;
+}
+
+/** On a night with a list: everyone on it owes the fee, by name. */
+export function listPayers(entries: Entry[], names: Map<string, string>): Payer[] {
+  const known = entries.filter((e) => names.has(e.id)).map((e) => ({ key: e.id, name: names.get(e.id)!, onTeam: true }));
+  const unknown = entries.filter((e) => !names.has(e.id)).map((e) => ({ key: e.id, name: "Unknown player", onTeam: true }));
+  return [...known.sort((a, b) => a.name.localeCompare(b.name)), ...unknown];
+}
+
+/** Who paid: the list's ticks when the night has a list, else the money record's own (older nights). */
+export function paidKeys(night: Pick<MoneyNight, "paid">, entries: Entry[]): string[] {
+  return entries.length ? entries.filter((e) => e.paid === true).map((e) => e.id) : night.paid;
 }
 
 export function totals(night: Pick<MoneyNight, "fee" | "paid" | "courts" | "snacks" | "other">) {
