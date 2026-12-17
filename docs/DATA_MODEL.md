@@ -22,7 +22,9 @@ clubs/{clubId}                      admins of the club
     fee                             EGP per player, the same for everyone
     paid: [playerId | "A1#1", …]    who paid; changed with arrayUnion / arrayRemove
     courts, snacks, other           expenses in EGP (missing = 0)
-    split: [{ to: uid | "fund", name, pct }]   whole percentages adding up to 100
+    split: [{ to: uid | "fund", name, pct, fromFeesMinusCourts? }]   whole percentages adding up to 100;
+                                    fromFeesMinusCourts: true (stored only when set, never on the fund) = the row's % of
+                                    fees − courts, paid first; the other rows share what's left (a minus included)
     updatedBy, updatedAt
     · the first write stores the fee default (last same-weekday night) and the weekday's split
   clubs/{clubId}/moneySettings/rules

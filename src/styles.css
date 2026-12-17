@@ -314,7 +314,7 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .admin-row { display: grid; gap: 6px; }
 .admin-row + .admin-row { padding-top: 10px; border-top: 1px solid var(--line); }
 .switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; font-weight: 600; font-size: 14px; }
-.switch input, .paidrow input { width: 22px; height: 22px; accent-color: var(--gold); flex: none; margin: 0; }
+.switch input, .paidrow input, .split-cut input { width: 22px; height: 22px; accent-color: var(--gold); flex: none; margin: 0; }
 .money-sum { font-weight: 600; }
 .paidlist { display: grid; }
 .paidrow { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--line); cursor: pointer; }
@@ -331,6 +331,7 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .split-edit-row select { width: 100%; min-width: 0; }
 .pct { display: flex; align-items: center; gap: 4px; }
 .pct input { width: 100%; min-width: 0; text-align: right; }
+.split-cut { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; cursor: pointer; }
 .fin-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .fin-stats > div { display: grid; gap: 2px; }
 .fin-stats span { font-size: 12px; font-weight: 600; color: var(--muted); }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useSessionContext } from "../session";
 import { useAllPlayers, useMoneyNights, useMoneyPeople, useMoneyRules } from "../data/hooks";
 import { saveMoneyNight, setPaid, type MoneyNightCreate, type MoneyNightPatch } from "../data/api";
-import { defaultFee, FUND, listPayers, paidKeys, payers, shares, splitFor, totals, type MoneyNight } from "../lib/money";
+import { defaultFee, FUND, hasCut, isCut, listPayers, paidKeys, payers, shares, splitFor, totals, type MoneyNight } from "../lib/money";
 import type { Entry, Player, Team, Tournament } from "../lib/types";
 import SplitEditor from "../components/SplitEditor";
 
@@ -50,11 +50,14 @@ export default function MoneyTab({ t, teams, players, entries }: { t: Tournament
   const paid = paidKeys(night, entries);
   const list = hasList ? listPayers(entries, names) : payers(teams, t.teamsPerGroup, names, night.paid);
   const paidSet = new Set(paid);
-  const { collected, expenses, profit } = totals({ ...night, paid });
+  const { collected, expenses, profit, feesMinusCourts } = totals({ ...night, paid });
   const unpaid = list.filter((p) => !paidSet.has(p.key));
   const owed = night.fee * unpaid.length;
-  const amounts = shares(profit, night.split);
+  const amounts = shares(profit, night.split, feesMinusCourts);
   const hasFund = night.split.some((r) => r.to === FUND);
+  // With a cut from fees minus courts, the other rows take what's left, a minus included.
+  const cut = hasCut(night.split);
+  const covers = amounts.filter((r) => r.amount < 0);
 
   return (
     <div className="money stack">
@@ -107,12 +110,14 @@ export default function MoneyTab({ t, teams, players, entries }: { t: Tournament
                 {amounts.map((r) => (
                   <div key={r.to} className="split-row">
                     <span className="who">{r.name}</span>
-                    <span className="muted">{r.pct}%</span>
+                    <span className="muted">{r.pct}%{cut && isCut(r) ? " of fees − courts" : ""}</span>
                     <b>{egp(r.amount)}</b>
                   </div>
                 ))}
               </div>
-              {profit < 0 && <p className="muted small">{hasFund ? "The fund covers the loss." : "Nothing is paid out on a loss."}</p>}
+              {cut
+                ? covers.length > 0 && <p className="muted small">{covers.map((r) => `${r.name} covers ${egp(-r.amount)}.`).join(" ")}</p>
+                : profit < 0 && <p className="muted small">{hasFund ? "The fund covers the loss." : "Nothing is paid out on a loss."}</p>}
               <div><button className="btn" onClick={() => setEditingSplit(true)}>Change for this night</button></div>
             </>}
       </section>

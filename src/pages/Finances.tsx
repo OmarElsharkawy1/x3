@@ -5,14 +5,15 @@ import {
   useAllPlayers, useClubEntries, useClubTournaments, useMoneyAccess, useMoneyNights, useMoneyPeople, useMoneyRules, useTeamsOnce,
 } from "../data/hooks";
 import { saveMoneyRules } from "../data/api";
-import { FUND, FUND_NAME, listPayers, paidKeys, payers, shares, summarize, totals, WEEKDAYS, type MoneyNight, type Split } from "../lib/money";
+import { FUND, FUND_NAME, hasCut, isCut, listPayers, paidKeys, payers, shares, summarize, totals, WEEKDAYS, type MoneyNight, type Split } from "../lib/money";
 import type { Entry } from "../lib/types";
 import SplitEditor from "../components/SplitEditor";
 import { egp } from "./MoneyTab";
 
 const shortDate = (date: string) =>
   new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-const splitText = (split: Split) => split.map((r) => `${r.name} ${r.pct}%`).join(" · ");
+const splitText = (split: Split) =>
+  split.map((r) => `${r.name} ${r.pct}%${hasCut(split) && isCut(r) ? " of fees − courts" : ""}`).join(" · ");
 
 /** Money across all nights: totals, the fund, each person's share, who still owes, and the weekday profit rules. */
 export default function Finances() {
@@ -113,8 +114,9 @@ function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }
 }
 
 function NightRow({ n, deleted }: { n: MoneyNight; deleted: boolean }) {
-  const { collected, expenses, profit } = totals(n);
-  const rows = shares(profit, n.split).filter((r) => profit >= 0 || r.to === FUND);
+  const { collected, expenses, profit, feesMinusCourts } = totals(n);
+  // A split with a cut shows every row (someone may cover a minus); otherwise a loss shows only the fund.
+  const rows = shares(profit, n.split, feesMinusCourts).filter((r) => hasCut(n.split) || profit >= 0 || r.to === FUND);
   const body = (
     <>
       <div className="fin-night-head"><b>{n.tournamentName || "Untitled night"}</b><span className="muted small">{shortDate(n.date)}</span></div>
