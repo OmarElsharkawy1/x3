@@ -1154,3 +1154,110 @@ describe("ratings", () => {
     expect(await ratings()).toEqual(fresh(ids, [await night(omar, tid)]));
   });
 });
+
+describe("the night's players", () => {
+  /** Omar's club with a 10-team night and three players; returns what the tests need. */
+  async function night() {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const p1 = await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawy");
+    const p2 = await api.addPlayer(clubId, OMAR.uid, "Ali Hassan");
+    const p3 = await api.addPlayer(clubId, OMAR.uid, "Karim Saleh");
+    const tid = await api.createTournament(clubId, OMAR.uid, newTournament(5));
+    const t = await loadTournament(omar, tid);
+    return { clubId, omar, t, tid, p1, p2, p3 };
+  }
+  const entries = async (db: Firestore, tid: string) =>
+    (await getDocs(collection(db, "tournaments", tid, "entries"))).docs.map((d) => ({ id: d.id, paid: d.data().paid }));
+  const teamsOf = async (db: Firestore, tid: string) =>
+    (await getDocs(collection(db, "tournaments", tid, "teams"))).docs.map((d) => ({ id: d.id, ...d.data() }) as Team);
+
+  it("an admin adds players, ticks and unticks Paid, and removes one; anyone reads the list", async () => {
+    const { omar, t, tid, p1, p2, p3 } = await night();
+    for (const p of [p1, p2, p3]) await assertSucceeds(api.addEntry(t, p.id, OMAR.uid));
+    expect(await peek(`tournaments/${tid}/entries/${p1.id}`)).toMatchObject({ paid: false, clubId: t.clubId, tid, addedBy: OMAR.uid });
+    await assertSucceeds(api.setEntryPaid(t, p1.id, true, OMAR.uid));
+    await assertSucceeds(api.setEntryPaid(t, p2.id, true, OMAR.uid));
+    await assertSucceeds(api.setEntryPaid(t, p2.id, false, OMAR.uid));
+    await assertSucceeds(api.removeEntry(t, p3.id, await teamsOf(omar, tid)));
+    const guest = asGuest();
+    expect((await entries(guest, tid)).sort((a, b) => a.id.localeCompare(b.id)))
+      .toEqual([{ id: p1.id, paid: true }, { id: p2.id, paid: false }].sort((a, b) => a.id.localeCompare(b.id)));
+  });
+
+  it("adding a player already on the list leaves them once with their Paid tick", async () => {
+    const { t, tid, p1 } = await night();
+    await api.addEntry(t, p1.id, OMAR.uid);
+    await api.setEntryPaid(t, p1.id, true, OMAR.uid);
+    await assertSucceeds(api.addEntry(t, p1.id, OMAR.uid));
+    expect(await count(`tournaments/${tid}/entries`)).toBe(1);
+    expect(await peek(`tournaments/${tid}/entries/${p1.id}`)).toMatchObject({ paid: true });
+  });
+
+  it("guests, outsiders and another club's admin can't add, tick or remove", async () => {
+    const { omar, t, tid, p1, p2 } = await night();
+    await api.addEntry(t, p1.id, OMAR.uid);
+    const teams = await teamsOf(omar, tid);
+    await startClub(SARA, "SH-Padel");
+    for (const who of [() => asGuest(), () => as(EVE), () => as(SARA)]) {
+      who();
+      await assertFails(api.addEntry(t, p2.id, "x"));
+      await assertFails(api.setEntryPaid(t, p1.id, true, "x"));
+      await assertFails(api.removeEntry(t, p1.id, teams));
+    }
+    expect(await peek(`tournaments/${tid}/entries/${p1.id}`)).toMatchObject({ paid: false });
+  });
+
+  it("the database refuses a list record for a player who doesn't exist, or a tick that changes more than Paid", async () => {
+    const { omar, t, tid, p1 } = await night();
+    const ref = (id: string) => doc(omar, "tournaments", tid, "entries", id);
+    await assertFails(setDoc(ref("nobody"), { paid: false, clubId: t.clubId, tid, addedBy: OMAR.uid }));
+    await assertFails(setDoc(ref(p1.id), { paid: "yes", clubId: t.clubId, tid, addedBy: OMAR.uid }));
+    await assertFails(setDoc(ref(p1.id), { paid: false, clubId: "club-other", tid, addedBy: OMAR.uid }));
+    await assertFails(setDoc(ref(p1.id), { paid: false, clubId: t.clubId, tid, addedBy: "someone-else" }));
+    await api.addEntry(t, p1.id, OMAR.uid);
+    await assertFails(updateDoc(ref(p1.id), { paid: true, clubId: "club-other" }));
+    await assertFails(updateDoc(ref(p1.id), { addedBy: "someone-else" }));
+    await assertSucceeds(updateDoc(ref(p1.id), { paid: true }));
+  });
+
+  it("removing a player who is on a team takes them off the team and keeps the scores", async () => {
+    const { omar, t, tid, p1, p2 } = await night();
+    for (const p of [p1, p2]) await api.addEntry(t, p.id, OMAR.uid);
+    await api.saveTeamPlayers(t, { A1: [p1.id, p2.id] });
+    await api.saveScore(t, await loadMatch(omar, tid, "A-r0-0"), 1, 4, OMAR.uid);
+    const a1 = (await teamsOf(omar, tid)).find((x) => x.id === "A1")!;
+    expect(a1.playerIds).toEqual([p1.id, p2.id]);
+    await assertSucceeds(api.removeEntry(t, p1.id, await teamsOf(omar, tid)));
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ playerIds: [p2.id] });
+    expect(await peek(`tournaments/${tid}/entries/${p1.id}`)).toBeUndefined();
+    expect(await peek(`tournaments/${tid}/matches/A-r0-0`)).toMatchObject({ score1: 4 });
+  });
+
+  it("reset teams keeps the list; deleting the tournament keeps it frozen", async () => {
+    const { omar, t, tid, p1, p2, p3 } = await night();
+    for (const p of [p1, p2]) await api.addEntry(t, p.id, OMAR.uid);
+    await api.setEntryPaid(t, p1.id, true, OMAR.uid);
+    await api.saveTeamPlayers(t, { A1: [p1.id, p2.id] });
+    await assertSucceeds(api.resetTeams(await loadTournament(omar, tid)));
+    expect(await count(`tournaments/${tid}/entries`)).toBe(2);
+    expect(await peek(`tournaments/${tid}/teams/A1`)).toMatchObject({ playerIds: [] });
+    await assertSucceeds(api.deleteTournament(tid));
+    expect(await peek(`tournaments/${tid}`)).toBeUndefined();
+    expect(await count(`tournaments/${tid}/entries`)).toBe(2);
+    await assertFails(api.setEntryPaid(t, p2.id, true, OMAR.uid));
+    await assertFails(api.addEntry(t, p3.id, OMAR.uid));
+  });
+
+  it("a club's list records are found in one query", async () => {
+    const { t, p1, p2 } = await night();
+    await api.addEntry(t, p1.id, OMAR.uid);
+    const sara = await startClub(SARA, "SH-Padel");
+    const s = as(SARA);
+    const st = await loadTournament(s, await api.createTournament(sara, SARA.uid, newTournament(4)));
+    await api.addEntry(st, p2.id, SARA.uid);
+    const guest = asGuest();
+    const mine = await getDocs(query(collectionGroup(guest, "entries"), where("clubId", "==", t.clubId)));
+    expect(mine.docs.map((d) => [d.id, d.data().tid])).toEqual([[p1.id, t.id]]);
+  });
+});

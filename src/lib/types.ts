@@ -47,6 +47,18 @@ export interface Player {
   createdAt?: unknown;
 }
 
+/** tournaments/{tid}/entries/{playerId}: one player on a night's list, with their Paid tick. Public. */
+export interface Entry {
+  id: string; // the player's id
+  paid: boolean;
+  clubId: string; // the tournament's club (for one query across a club's nights)
+  tid: string;
+  addedBy: string;
+  addedAt?: unknown;
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
+
 export type Stage = "group" | "quarter" | "semi" | "final";
 
 export interface Match {

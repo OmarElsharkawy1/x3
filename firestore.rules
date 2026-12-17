@@ -170,6 +170,9 @@ service cloud.firestore {
     match /{path=**}/teams/{teamId} {
       allow read: if true;
     }
+    match /{path=**}/entries/{playerId} {
+      allow read: if true;
+    }
 
     // 8 or 10 teams (two groups of 4 or 5), or the 12-team cup (format "cup12", four groups of 3).
     function validFormat(d) {
@@ -195,6 +198,24 @@ service cloud.firestore {
       match /matches/{matchId} {
         allow read: if true;
         allow write: if isAdmin(tournamentClub(tid)) || isAdmin(getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId);
+      }
+      // The night's players: one record per player with a public Paid tick. A deleted night's list stays, frozen.
+      function nightAdmin() {
+        return isAdmin(tournamentClub(tid)) || isAdmin(getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId);
+      }
+      match /entries/{playerId} {
+        allow read: if true;
+        allow create: if nightAdmin()
+                      && exists(/databases/$(database)/documents/players/$(playerId))
+                      && request.resource.data.keys().hasOnly(["paid", "clubId", "tid", "addedBy", "addedAt"])
+                      && request.resource.data.paid is bool
+                      && request.resource.data.clubId == getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId
+                      && request.resource.data.tid == tid
+                      && request.resource.data.addedBy == request.auth.uid;
+        allow update: if nightAdmin()
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["paid", "updatedBy", "updatedAt"])
+                      && request.resource.data.paid is bool;
+        allow delete: if nightAdmin();
       }
     }
   }

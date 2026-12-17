@@ -36,7 +36,7 @@ import { clubIdsOf } from "../lib/clubs";
 import { checkName, nameKey, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { MoneyNight, MoneyRules } from "../lib/money";
-import type { Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
+import type { Entry, Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
 import { eventId, replay, type Ratings, type StoredEvent } from "../lib/rating";
 
 /* ---------------- Auth ---------------- */
@@ -341,7 +341,7 @@ export interface NewTournament {
   teamsPerGroup: TeamsPerGroup;
   /** "cup12": the 12-team cup (teamsPerGroup is then 3). */
   format?: "cup12";
-  teamPlayers: Record<string, string[]>; // "A1" → player ids; seats not listed start empty
+  teamPlayers?: Record<string, string[]>; // "A1" → player ids; seats not listed start empty
 }
 
 const isCup = (t: Pick<Tournament, "format">) => t.format === "cup12";
@@ -370,7 +370,7 @@ export async function createTournament(clubId: string, uid: string, input: NewTo
   const batch = writeBatch(db);
   batch.set(tRef, { ...t, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
   seatIds(t).forEach((id) => {
-    const team: Omit<Team, "id"> = { group: id[0] as Team["group"], slot: Number(id.slice(1)), name: "", playerIds: input.teamPlayers[id] ?? [] };
+    const team: Omit<Team, "id"> = { group: id[0] as Team["group"], slot: Number(id.slice(1)), name: "", playerIds: input.teamPlayers?.[id] ?? [] };
     batch.set(doc(db, "tournaments", tRef.id, "teams", id), team);
   });
   freshMatches(t, t.teamsPerGroup).forEach(({ id, ...m }) => batch.set(doc(db, "tournaments", tRef.id, "matches", id), m));
@@ -464,6 +464,57 @@ export async function saveTiebreak(t: string | NightRef, m: Match, winner: 1 | 2
   await batch.commit();
 }
 
+/* ---------- The night's players (tournaments/{tid}/entries/{playerId}) ---------- */
+
+type NightClub = Pick<Tournament, "id" | "clubId">;
+const entryRef = (tid: string, playerId: string) => doc(db, "tournaments", tid, "entries", playerId);
+const newEntry = (t: NightClub, uid: string): Omit<Entry, "id"> => ({
+  paid: false, clubId: t.clubId, tid: t.id, addedBy: uid, addedAt: serverTimestamp(),
+});
+
+/** Puts a player on the night's list, not paid. A player already on it keeps their record and Paid tick. */
+export async function addEntry(t: NightClub, playerId: string, uid: string): Promise<void> {
+  const ref = entryRef(t.id, playerId);
+  try {
+    await setDoc(ref, newEntry(t, uid));
+  } catch (e: any) {
+    // The rules refuse overwriting a record; someone may have added them first.
+    if (e?.code === "permission-denied" && (await getDoc(ref).catch(() => null))?.exists()) return;
+    throw e;
+  }
+}
+
+/** The same records, into a batch the caller commits. */
+export function addEntriesTo(batch: ReturnType<typeof writeBatch>, t: NightClub, playerIds: string[], uid: string): void {
+  playerIds.forEach((id) => batch.set(entryRef(t.id, id), newEntry(t, uid)));
+}
+
+/** Ticks or unticks Paid. One write with no read, so it queues offline. */
+export async function setEntryPaid(t: Pick<Tournament, "id">, playerId: string, paid: boolean, uid: string): Promise<void> {
+  await updateDoc(entryRef(t.id, playerId), { paid, updatedBy: uid, updatedAt: serverTimestamp() });
+}
+
+/** Takes a player off the night's list and off any team (the team's scores stay). */
+export async function removeEntry(t: Tournament, playerId: string, teams: Team[]): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(entryRef(t.id, playerId));
+  const on = teams.filter((x) => x.playerIds?.includes(playerId));
+  on.forEach((x) => batch.update(doc(db, "tournaments", t.id, "teams", x.id), { playerIds: x.playerIds!.filter((p) => p !== playerId) }));
+  if (on.length) {
+    batch.update(doc(db, "tournaments", t.id), { updatedAt: serverTimestamp() });
+    markStale(batch, t);
+  }
+  await batch.commit();
+}
+
+/** Adds a new name to the shared player list, then to the night's list. Needs a connection. */
+export async function addPlayerToNight(t: NightClub, uid: string, name: string): Promise<Player> {
+  const p = await addPlayer(t.clubId, uid, name);
+  await addEntry(t, p.id, uid);
+  return p;
+}
+
+/** Deletes the night's teams, matches and the tournament. Its list (entries) stays, for the money records. */
 export async function deleteTournament(tid: string) {
   const batch = writeBatch(db);
   const [teams, matches] = await Promise.all([
