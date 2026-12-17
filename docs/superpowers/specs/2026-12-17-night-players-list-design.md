@@ -147,7 +147,8 @@ Live on 2026-12-17:
 - **17 Dec X3 Padel** (SH-Court): no players yet.
 
 Carry-over: every tournament with players on its teams gets an entry per player; `paid` = true where the
-night's money record has that player's id ticked, otherwise false (Grand Padel: see Open questions).
+night's money record has that player's id ticked, otherwise false. **Grand Padel Tournament: all 24 marked paid**
+(Omar, 2026-12-17: it has no money record, and everyone paid).
 Typed-name nights get no list and keep their money-record ticks. Run like the 2026-12-14 player-lock
 move: a reviewed one-off script with Omar's sign-in, read back afterwards.
 
@@ -160,11 +161,6 @@ move: a reviewed one-off script with Omar's sign-in, read back afterwards.
 - Browser (320px): add three players (one new), tick one offline, the team boxes offer only the list
   with "not paid", remove a player who's on a team, a guest sees Paid/Not paid and no controls,
   the New tournament form opens on Teams, no sideways scroll.
-
-## Open questions (Omar)
-
-1. Grand Padel Tournament's 24 players: mark them all paid, or leave them unticked for an admin to tick?
-   (Unticked shows "Not paid" next to all 24 on a finished night.)
 
 ## Left to the builder
 
