@@ -45,7 +45,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - Switching between 8 and 10 teams rebuilds the schedule and clears scores, after confirming. Going to 8 also takes the players off A5 and B5 (it asks first, even with no scores).
   - Clear all scores.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting").
-- **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded.
+- **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
 - **PWA:** installable, offline Firestore cache (scores entered offline sync later), and an update prompt.
 - **Finances (private, a temporary tool until the Payments feature):** only in clubs with `finances: true` (X3; not SH-Padel), and there only the owner and the admins the owner switches on (**Can see money** on the Admins page) ever see money. It's meant for Sharkawy (owner), Hagar and Anas. The rules enforce it, not just the screens.
   - **Money tab** on each tournament (4th tab): one fixed fee per player (EGP), who paid, Courts / Snacks / Other expenses, profit (or loss) and where it goes. A night with a list counts Paid from the list ("Paid 2 of 3 · Collected 600 · Owed 300", "Not paid yet: …", "Tick who paid on the Teams tab."). A night with no list (older nights, typed teams with two rows each) keeps its own Paid ticks here; they use arrayUnion/arrayRemove so two people ticking at once both count.

@@ -24,9 +24,10 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number, size: nu
   return t + "…";
 }
 
-/** The venue's shield (public/brand), drawn next to the X3 Padel mark. */
-const VENUE_LOGO = "/brand/sh-courts.png";
-const VENUE_NAME = "SH COURTS";
+/** A club's venue shield (public/brand), drawn next to the X3 Padel mark on that club's nights only. */
+const VENUES: Record<string, { logo: string; name: string }> = {
+  shkgdbs7k3kKYWL8k2Ak: { logo: "/brand/sh-courts.png", name: "SH COURTS" }, // SH-Padel
+};
 
 /** Resolves to null when the image can't load, so the schedule still draws without it. */
 function loadImage(src: string): Promise<HTMLImageElement | null> {
@@ -49,7 +50,8 @@ function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
 }
 
 export async function renderScheduleImage(t: Tournament, teams: Team[], matches: Match[], labels: Record<string, TeamLabel>): Promise<Blob> {
-  const logo = loadImage(VENUE_LOGO);
+  const venue = VENUES[t.clubId];
+  const logo = venue ? loadImage(venue.logo) : Promise.resolve(null);
   try {
     await Promise.all([
       document.fonts.load(`800 64px Montserrat`),
@@ -80,19 +82,25 @@ export async function renderScheduleImage(t: Tournament, teams: Team[], matches:
   ctx.beginPath(); ctx.arc(P + markW / 2, y + 62, markW * 0.62, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke();
   ctx.fillStyle = C.gold; ctx.font = `700 22px ${DISP}`;
   ctx.fillText("P A D E L", P + x3w + 6, y + 54);
-  // The venue: a thin gold divider, then the SH shield with "SH COURTS" under it.
-  const divX = P + x3w + 6 + ctx.measureText("P A D E L").width + 28;
-  ctx.fillStyle = "rgba(212,175,90,.45)"; ctx.fillRect(divX, 40, 2, 110);
-  const shield = await logo;
-  ctx.font = `800 18px ${DISP}`;
-  const venueW = ctx.measureText(VENUE_NAME).width;
-  const shieldH = 96, shieldW = shield ? (shieldH * shield.width) / shield.height : 0;
-  const blockX = divX + 28, blockW = Math.max(venueW, shieldW), mid = blockX + blockW / 2;
-  if (shield) ctx.drawImage(shield, mid - shieldW / 2, 24, shieldW, shieldH);
-  ctx.fillStyle = "#fff"; ctx.textAlign = "center";
-  ctx.fillText(VENUE_NAME, mid, shield ? 150 : 102);
+  const markEnd = P + x3w + 6 + ctx.measureText("P A D E L").width;
+  let infoLeft = markEnd + 32;
+  // The club's venue, if it has one: a thin gold divider, then its shield with the venue's name under it.
+  if (venue) {
+    const divX = markEnd + 28;
+    ctx.fillStyle = "rgba(212,175,90,.45)"; ctx.fillRect(divX, 40, 2, 110);
+    const shield = await logo;
+    ctx.font = `800 18px ${DISP}`;
+    const venueW = ctx.measureText(venue.name).width;
+    const shieldH = 96, shieldW = shield ? (shieldH * shield.width) / shield.height : 0;
+    const blockX = divX + 28, blockW = Math.max(venueW, shieldW), mid = blockX + blockW / 2;
+    if (shield) ctx.drawImage(shield, mid - shieldW / 2, 24, shieldW, shieldH);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.fillText(venue.name, mid, shield ? 150 : 102);
+    infoLeft = blockX + blockW + 32;
+  }
   // The tournament's details, right-aligned in the space the branding leaves.
-  const infoW = W - P - (blockX + blockW + 32);
+  ctx.fillStyle = "#fff";
+  const infoW = W - P - infoLeft;
   ctx.textAlign = "right";
   ctx.fillText(fit(ctx, t.name, infoW, 34, "700", DISP), W - P, y + 30);
   ctx.fillStyle = "rgba(255,255,255,.75)";
