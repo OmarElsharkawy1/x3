@@ -113,7 +113,7 @@
 - [ ] **Step 2: Write the failing browser check** `t21.cjs`: **Create tournament** has no team boxes and lands on the Teams tab; with 3 players on the list (1 unpaid), Edit teams suggests only them, the unpaid one marked "not paid"; typing a shared-list name shows "Add to tonight's list" and picking it adds them to the list unpaid; a brand-new name is added to both; Save teams; a second admin removes a player from the list while the first's editor holds them, and Save teams puts them back on the list unpaid (Review Focus 2); removing a player who's on A1 shows "… is on A1. Take them off the list and the team?" and keeps A1's scores; a typed-name night's Edit teams still searches the whole list.
 - [ ] **Step 3: Run** `npm test` and `node t21.cjs` — Expected: FAIL.
 - [ ] **Step 4: Implement** the above. TeamsEditor (not on typed-name nights): `players` = the night's players, `others` = everyone else, `notPaid` = unpaid entries, `onAdd` = `addPlayerToNight`, `onPickOther` = `addEntry`; Save passes the picked ids missing from the list. NewTournament drops the Teams card and navigates to `/t/{id}#teams`.
-- [ ] **Step 5: Run** `npm test`, `node t21.cjs`, `node t20.cjs`, `node t7.cjs` (players page and picker) — Expected: PASS.
+- [ ] **Step 5: Run** `npm test`, `node t21.cjs`, `node t20.cjs`, `node t7.cjs` (players page and picker), `node t14.cjs` (cup) and `node t15.cjs` (New tournament) — Expected: PASS; where an old check filled teams on the New tournament form, it now fills them through the night's list (the form no longer has team boxes).
 - [ ] **Step 6: Commit** — "Teams are built from the night's list; New tournament no longer asks for teams".
 
 ### Task 4: Money tab and Finances from the list
@@ -134,7 +134,7 @@
 - [ ] **Step 2: Write the failing browser check** `t22.cjs` (money club seed): a night with a list of 3 (2 paid), fee 300 → Money tab "Paid 2 of 3 · Collected 600 · Owed 300", the unpaid name listed, no checkboxes, "Tick who paid on the Teams tab."; a night with players on teams, money ticks and no list still shows its tick boxes and counts them (Review Focus 5); a typed-name night keeps its ticks; Finances totals include both, and "Still owed" lists the list night's unpaid player.
 - [ ] **Step 3: Run** `npm test` and `node t22.cjs` — Expected: FAIL.
 - [ ] **Step 4: Implement**: Money tab on a night with a list: no ticks; the counts from `paidKeys`/`listPayers`; the unpaid names; the pointer line. Otherwise unchanged. Finances: `useClubEntries`, nights' `paid` replaced by `paidKeys` before `summarize`; "Still owed" from the list's unpaid entries on list nights, today's logic otherwise.
-- [ ] **Step 5: Run** `npm test`, `node t22.cjs`, and the existing money checks (`t13`, `t14`) — Expected: PASS.
+- [ ] **Step 5: Run** `npm test`, `node t22.cjs`, and the existing money checks (`t10` Money tab, `t11` Finances, `t12` club switcher) — Expected: PASS.
 - [ ] **Step 6: Commit** — "Money tab and Finances count Paid from the night's list".
 
 ### Task 5: Carry-over, docs, full run, release
