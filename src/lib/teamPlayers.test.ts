@@ -5,7 +5,7 @@ import type { Player, Team } from "./types";
 
 // Same helper as in names.test.ts (don't import a test file: its tests would run twice).
 const P = (name: string, id = nameKey(name)): Player =>
-  ({ id, name, nameKey: nameKey(name), clubId: "c", rating: 1000, ratedMatches: 0, uid: null, createdBy: "u" });
+  ({ id, name, nameKey: nameKey(name), clubId: "c", ratedMatches: 0, uid: null, createdBy: "u" });
 
 const players = new Map(
   [P("Omar Elsharkawy", "p1"), P("Ali Hassan", "p2"), P("Omar Elsayed", "p3"), P("Mohamed Ahmed Hassan", "p4")].map((p) => [p.id, p]),

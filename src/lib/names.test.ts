@@ -3,7 +3,7 @@ import { checkName, enterPick, nameKey, nightPickerOptions, pickerOptions, short
 import type { Player } from "./types";
 
 const P = (name: string, id = nameKey(name)): Player =>
-  ({ id, name, nameKey: nameKey(name), clubId: "c", rating: 1000, ratedMatches: 0, uid: null, createdBy: "u" });
+  ({ id, name, nameKey: nameKey(name), clubId: "c", ratedMatches: 0, uid: null, createdBy: "u" });
 const club = ["Omar Elsharkawy", "Omar Elsayed", "Ali Hassan", "Mohamed Ahmed Hassan", "Karim Omar"].map((n) => P(n));
 const names = (ps: Player[]) => ps.map((p) => p.name);
 
