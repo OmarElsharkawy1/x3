@@ -70,7 +70,7 @@ describe("shares", () => {
 describe("totals", () => {
   it("collects the fee from each paid player and takes off the expenses", () => {
     const paid = Array.from({ length: 18 }, (_, i) => `p${i}`);
-    expect(totals({ fee: 300, paid, courts: 3200, snacks: 450, other: 0 })).toEqual({ collected: 5400, expenses: 3650, profit: 1750 });
+    expect(totals({ fee: 300, paid, courts: 3200, snacks: 450, other: 0 })).toEqual({ collected: 5400, expenses: 3650, profit: 1750, feesMinusCourts: 2200 });
   });
 });
 
@@ -155,5 +155,44 @@ describe("money from the night's list", () => {
       courts: 0, snacks: 0, other: 0, split: [fund()] };
     const entries = [E("p1", true), E("p2", true), E("p3", false)];
     expect(summarize([{ ...night, paid: paidKeys(night, entries) }]).collected).toBe(600);
+  });
+});
+
+describe("a cut from fees minus courts", () => {
+  const OMAR_CUT = { ...OMAR, pct: 10, fromFeesMinusCourts: true };
+  const sat2: Split = [{ ...HAGAR, pct: 90 }, OMAR_CUT];
+  it("pays the cut from fees minus courts and the rest to the others", () => {
+    expect(amounts(shares(1560, sat2, 1800))).toEqual([1380, 180]); // 12 Dec
+  });
+  it("still pays the full cut when snacks eat the profit", () => {
+    expect(amounts(shares(100, sat2, 1800))).toEqual([-80, 180]);
+  });
+  it("pays no cut when the fees don't cover the courts", () => {
+    expect(amounts(shares(-500, sat2, -500))).toEqual([-500, 0]);
+  });
+  it("rounds the cut down and gives the leftover to the first unticked row", () => {
+    const s: Split = [{ ...HAGAR, pct: 60 }, { ...ANAS, pct: 30 }, OMAR_CUT];
+    expect(amounts(shares(1001, s, 1505))).toEqual([568, 283, 150]);
+    expect(amounts(shares(-100, s, 1000))).toEqual([-134, -66, 100]);
+  });
+  it("leaves splits without a tick as they were", () => {
+    expect(amounts(shares(1560, saturday, 1800))).toEqual([1404, 156]);
+    expect(amounts(shares(-300, saturday, 0))).toEqual([0, 0]);
+  });
+  it("ignores a tick on the fund, and a split where every row is ticked", () => {
+    expect(amounts(shares(1000, [{ ...fund(90), fromFeesMinusCourts: true }, { ...OMAR, pct: 10 }], 2000))).toEqual([900, 100]);
+    expect(amounts(shares(1000, [{ ...HAGAR, pct: 90, fromFeesMinusCourts: true }, OMAR_CUT], 2000))).toEqual([900, 100]);
+  });
+  it("refuses a split with nobody left to cover snacks and other", () => {
+    expect(splitError([{ ...HAGAR, pct: 90, fromFeesMinusCourts: true }, OMAR_CUT]))
+      .toBe('Someone has to cover snacks and other: untick "From fees minus courts" on at least one row.');
+    expect(splitError(sat2)).toBeNull();
+    expect(splitError([{ ...fund(90) }, OMAR_CUT])).toBeNull();
+  });
+  it("works out fees minus courts in totals, and summarize uses it", () => {
+    const n: MoneyNight = { id: "d12", tournamentName: "X3 Padel", date: "2026-12-12", fee: 200,
+      paid: Array.from({ length: 19 }, (_, i) => `p${i}`), courts: 2000, snacks: 0, other: 240, split: sat2 };
+    expect(totals(n)).toEqual({ collected: 3800, expenses: 2240, profit: 1560, feesMinusCourts: 1800 });
+    expect(summarize([n]).people).toEqual([{ to: "hagar", name: "Hagar Mohammed", total: 1380 }, { to: "omar", name: "Omar Elsharkawy", total: 180 }]);
   });
 });

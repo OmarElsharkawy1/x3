@@ -5,8 +5,12 @@ import type { Entry, Team, TeamsPerGroup } from "./types";
 export const FUND = "fund";
 export const FUND_NAME = "Tournament fund";
 
-/** One recipient of a night's profit: an admin's uid or FUND, with a whole percentage. */
-export interface SplitRow { to: string; name: string; pct: number }
+/**
+ * One recipient of a night's profit: an admin's uid or FUND, with a whole percentage.
+ * fromFeesMinusCourts (stored only when true): the row takes its percentage of fees collected minus courts,
+ * paid first, instead of a share of the profit; the other rows share what's left (see shares()).
+ */
+export interface SplitRow { to: string; name: string; pct: number; fromFeesMinusCourts?: boolean }
 export type Split = SplitRow[];
 
 export interface MoneyNight {
@@ -40,7 +44,19 @@ export function splitError(split: Split): string | null {
   if (split.some((r) => !Number.isInteger(r.pct) || r.pct < 1 || r.pct > 100)) return "Percentages must be whole numbers from 1 to 100.";
   if (new Set(split.map((r) => r.to)).size !== split.length) return "Each person can appear only once.";
   const sum = split.reduce((s, r) => s + r.pct, 0);
-  return sum === 100 ? null : `Percentages add up to ${sum}%, not 100%.`;
+  if (sum !== 100) return `Percentages add up to ${sum}%, not 100%.`;
+  if (split.some(isCut) && split.every(isCut)) return 'Someone has to cover snacks and other: untick "From fees minus courts" on at least one row.';
+  return null;
+}
+
+/** A row paid from fees minus courts (the fund never is). */
+export function isCut(r: SplitRow): boolean {
+  return r.fromFeesMinusCourts === true && r.to !== FUND;
+}
+
+/** Whether a split pays a cut from fees minus courts: a ticked row, and someone left to share the rest. */
+export function hasCut(split: Split): boolean {
+  return split.some(isCut) && !split.every(isCut);
 }
 
 export interface Payer { key: string; name: string; onTeam: boolean }
@@ -74,14 +90,28 @@ export function paidKeys(night: Pick<MoneyNight, "paid">, entries: Entry[]): str
 export function totals(night: Pick<MoneyNight, "fee" | "paid" | "courts" | "snacks" | "other">) {
   const collected = night.fee * night.paid.length;
   const expenses = night.courts + night.snacks + night.other;
-  return { collected, expenses, profit: collected - expenses };
+  return { collected, expenses, profit: collected - expenses, feesMinusCourts: collected - night.courts };
 }
 
 /**
  * Each row's share in whole pounds. A profit is rounded down per row and the leftover pounds go to the
  * first row. A loss is taken only from the fund rows (its share of it); people never go below zero.
+ *
+ * With a cut (hasCut): each ticked row gets its percentage of fees minus courts (0 if the fees don't cover
+ * the courts), rounded down and always paid. The other rows share what's left of the profit by their
+ * percentages, a minus included, rounded toward zero with the leftover pounds on the first of them.
  */
-export function shares(profit: number, split: Split): (SplitRow & { amount: number })[] {
+export function shares(profit: number, split: Split, feesMinusCourts = profit): (SplitRow & { amount: number })[] {
+  if (hasCut(split)) {
+    const base = Math.max(feesMinusCourts, 0);
+    const rows = split.map((r) => ({ ...r, amount: isCut(r) ? Math.floor((base * r.pct) / 100) : 0 }));
+    const rest = profit - rows.reduce((s, r) => s + r.amount, 0);
+    const others = rows.filter((r) => !isCut(r));
+    const weight = others.reduce((s, r) => s + r.pct, 0);
+    others.forEach((r) => { r.amount = Math.sign(rest) * Math.floor((Math.abs(rest) * r.pct) / weight); });
+    others[0].amount += rest - others.reduce((s, r) => s + r.amount, 0);
+    return rows;
+  }
   if (profit < 0) {
     return split.map((r) => ({ ...r, amount: r.to === FUND ? -Math.floor((-profit * r.pct) / 100) : 0 }));
   }
@@ -97,7 +127,7 @@ export function summarize(nights: MoneyNight[]) {
     const t = totals(night);
     collected += t.collected;
     expenses += t.expenses;
-    for (const s of shares(t.profit, night.split)) {
+    for (const s of shares(t.profit, night.split, t.feesMinusCourts)) {
       if (s.to === FUND) { fund += s.amount; continue; }
       const p = people.get(s.to) ?? { to: s.to, name: s.name, total: 0 };
       people.set(s.to, { ...p, name: s.name, total: p.total + s.amount });
