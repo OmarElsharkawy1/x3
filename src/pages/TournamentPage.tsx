@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { membershipFor, useCanSeeMoney, useTeamPlayers, useTournament } from "../data/hooks";
@@ -32,7 +32,11 @@ export default function TournamentPage() {
   // Money is private: only the owner and the admins the owner allows ever get the tab, in clubs with Finances.
   const canMoney = useCanSeeMoney(tm, s.user?.uid) && isAdmin;
 
-  if (data.loading || teamPlayers.loading) return <div className="center muted">Loading tournament…</div>;
+  // Wait for the players' names once. After that, a night's first players (an empty night's
+  // first Save teams) mustn't take the page back to Loading: that would drop the toast and the tab.
+  const shown = useRef<string | undefined>(undefined);
+  if (!data.loading && !teamPlayers.loading) shown.current = id;
+  if (data.loading || (teamPlayers.loading && shown.current !== id)) return <div className="center muted">Loading tournament…</div>;
   if (data.notFound || !t) {
     return (
       <div className="center"><div className="welcome">
@@ -123,7 +127,7 @@ function TeamsTab({ t, teams, matches, entries, labels, isAdmin, uid, flash }: {
   return (
     <div className="stack" style={{ gap: 18 }}>
       <NightPlayers t={t} teams={teams} entries={entries} isAdmin={isAdmin} uid={uid} flash={flash} />
-      {isAdmin && <TeamsEditor t={t} teams={teams} matches={matches} groups={["A", "B"]} n={t.teamsPerGroup} uid={uid} flash={flash} allowFormatSwitch />}
+      {isAdmin && <TeamsEditor t={t} teams={teams} matches={matches} entries={entries} groups={["A", "B"]} n={t.teamsPerGroup} uid={uid} flash={flash} allowFormatSwitch />}
       <TeamSchedule t={t} groups={["A", "B"]} n={t.teamsPerGroup} matches={matches} labels={labels} />
       {isAdmin && <ClearScores t={t} matches={matches} flash={flash} />}
     </div>

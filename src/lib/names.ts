@@ -104,12 +104,29 @@ export function pickerOptions(players: Player[], typed: string, limit = MAX_MATC
   return { matches, similar, add: { name: tidyName(typed), error: checkName(typed) } };
 }
 
+const MAX_OTHERS = 4;
+
+/**
+ * A team box on a night with a list: `matches` are tonight's players; `others` are players on the
+ * shared list who aren't on tonight's list yet. Did-you-mean and "+ Add" are judged against everyone.
+ */
+export function nightPickerOptions(night: Player[], all: Player[], typed: string): PickerOptions & { others: Player[] } {
+  const onNight = new Set(night.map((p) => p.id));
+  const mine = pickerOptions(night, typed);
+  const others = pickerOptions(all.filter((p) => !onNight.has(p.id)), typed, MAX_OTHERS).matches;
+  const wide = pickerOptions(all, typed);
+  const shown = new Set([...mine.matches, ...others].map((p) => p.id));
+  return { matches: mine.matches, others, similar: wide.similar.filter((p) => !shown.has(p.id)), add: wide.add };
+}
+
 /**
  * Who Enter (the keyboard's Done) picks: the only free match, or nobody.
- * Never while the typed text could be added as a new player: "Omar Ali" isn't "Omar Alieldin".
+ * Never while the typed text could be added as a new player: "Omar Ali" isn't "Omar Alieldin";
+ * and never while someone not on tonight's list matches too.
  */
-export function enterPick(o: PickerOptions, taken: Map<string, string>): string | null {
+export function enterPick(o: PickerOptions & { others?: Player[] }, taken: Map<string, string>): string | null {
   if (o.add && !o.add.error) return null;
+  if (o.others?.length) return null;
   const free = o.matches.filter((p) => !taken.has(p.id));
   return free.length === 1 ? free[0].id : null;
 }

@@ -53,7 +53,7 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
                   ? <button type="button" className={`np-paid${r.paid ? " on" : ""}`} aria-pressed={r.paid} aria-label={`Paid: ${r.name}`}
                       onClick={() => setEntryPaid(t, r.id, !r.paid, uid).catch(fail("save the tick"))}>{r.paid ? "✓ Paid" : "Not paid"}</button>
                   : <span className={`np-paid${r.paid ? " on" : ""}`}>{r.paid ? "✓ Paid" : "Not paid"}</span>}
-                {isAdmin && <button type="button" className="x" aria-label={`Remove ${r.name}`} onClick={() => setAsking(r.id)}>✕</button>}
+                {isAdmin && <button type="button" className="x" aria-label={`Take ${r.name} off the list`} onClick={() => setAsking(r.id)}>✕</button>}
               </div>
               {asking === r.id && (
                 <div className="confirm small">

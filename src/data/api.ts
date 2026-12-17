@@ -399,10 +399,26 @@ export async function updateTournament(t: string | NightRef, patch: Partial<Pick
   await batch.commit();
 }
 
-/** Sets the players of the seats given. Scores stay; an old typed name stays too (players win). */
-export async function saveTeamPlayers(t: string | NightRef, seats: Record<string, string[]>) {
+/** A list record reads its player: a batch reads at most 20 documents, so a long list is added in parts first. */
+const ENTRY_BATCH = 8;
+
+/**
+ * Sets the players of the seats given. Scores stay; an old typed name stays too (players win).
+ * `addToList`: picked players who aren't on the night's list yet, added (not paid) with the teams.
+ */
+export async function saveTeamPlayers(t: string | NightRef, seats: Record<string, string[]>, addToList?: { clubId: string; uid: string; ids: string[] }) {
   const n = nightOf(t);
+  const add = addToList?.ids ?? [];
+  const night = { id: n.id, clubId: addToList?.clubId ?? "" };
+  if (add.length > ENTRY_BATCH) {
+    for (let i = 0; i < add.length; i += ENTRY_BATCH) {
+      const part = writeBatch(db);
+      addEntriesTo(part, night, add.slice(i, i + ENTRY_BATCH), addToList!.uid);
+      await part.commit();
+    }
+  }
   const batch = writeBatch(db);
+  if (add.length && add.length <= ENTRY_BATCH) addEntriesTo(batch, night, add, addToList!.uid);
   Object.entries(seats).forEach(([id, playerIds]) => batch.update(doc(db, "tournaments", n.id, "teams", id), { playerIds }));
   batch.update(doc(db, "tournaments", n.id), { updatedAt: serverTimestamp() });
   markStale(batch, n);

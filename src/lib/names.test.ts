@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkName, enterPick, nameKey, pickerOptions, shortName, tidyName } from "./names";
+import { checkName, enterPick, nameKey, nightPickerOptions, pickerOptions, shortName, tidyName } from "./names";
 import type { Player } from "./types";
 
 const P = (name: string, id = nameKey(name)): Player =>
@@ -76,5 +76,37 @@ describe("picker options", () => {
     expect(enterPick(pickerOptions(more, "Omar Ali"), none)).toBeNull(); // a new full name, not Omar Alieldin
     expect(enterPick(pickerOptions(more, "omar ali"), none)).toBeNull();
     expect(enterPick(pickerOptions(more, "alie"), none)).toBe("omaralieldin"); // one word: can't be a new name
+  });
+});
+
+describe("night picker options", () => {
+  // The shared list is `club`; tonight's list holds two of them.
+  const night = club.filter((p) => ["Omar Elsharkawy", "Ali Hassan"].includes(p.name));
+
+  it("suggests only tonight's players as matches", () => {
+    const o = nightPickerOptions(night, club, "omar");
+    expect(names(o.matches)).toEqual(["Omar Elsharkawy"]);
+  });
+  it("offers shared-list players who aren't on tonight's list separately", () => {
+    const o = nightPickerOptions(night, club, "omar");
+    expect(names(o.others)).toEqual(["Omar Elsayed", "Karim Omar"]);
+    expect(names(o.matches)).not.toContain("Omar Elsayed");
+  });
+  it("doesn't offer to add a name someone on the shared list already has", () => {
+    const o = nightPickerOptions(night, club, "omar elsayed");
+    expect(o.add).toBeNull();
+    expect(names(o.others)).toEqual(["Omar Elsayed"]);
+  });
+  it("offers to add a brand-new name", () => {
+    const o = nightPickerOptions(night, club, "Hazem Nabil");
+    expect(o.add).toEqual({ name: "Hazem Nabil", error: null });
+    expect(o.matches).toEqual([]);
+    expect(o.others).toEqual([]);
+  });
+  it("Enter never picks a player who isn't on tonight's list", () => {
+    expect(enterPick(nightPickerOptions(night, club, "omar elsayed"), new Map())).toBeNull();
+    // "Ali Hassan" is on tonight's list, but "Mohamed Ahmed Hassan" from the shared list matches too.
+    expect(enterPick(nightPickerOptions(night, club, "hassan"), new Map())).toBeNull();
+    expect(enterPick(nightPickerOptions(night, club, "ali"), new Map())).toBe(nameKey("Ali Hassan"));
   });
 });

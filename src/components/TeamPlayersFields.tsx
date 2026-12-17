@@ -5,12 +5,15 @@ import type { GroupId, Player, TeamsPerGroup } from "../lib/types";
 import { GROUP_COLOR } from "./tournament/shared";
 
 /** Two player boxes per seat, one column per group (A and B, or A–D in the cup). */
-export default function TeamPlayersFields({ n, groups = ["A", "B"], values, onChange, players, online, onAdd, hints }: {
+export default function TeamPlayersFields({ n, groups = ["A", "B"], values, onChange, players, others, onPickOther, notPaid, online, onAdd, hints }: {
   n: TeamsPerGroup;
   groups?: GroupId[];
   values: SeatPlayers;
   onChange: Dispatch<SetStateAction<SeatPlayers>>;
   players: Player[];
+  others?: Player[]; // on the shared list, not on tonight's list (see PlayerPicker)
+  onPickOther?: (playerId: string) => Promise<void>;
+  notPaid?: Set<string>;
   online: boolean;
   onAdd: (name: string) => Promise<Player>;
   hints?: Record<string, string>; // seat → old typed name
@@ -37,7 +40,8 @@ export default function TeamPlayersFields({ n, groups = ["A", "B"], values, onCh
                 <div className="seatboxes">
                   {([0, 1] as const).map((box) => (
                     <PlayerPicker key={box} inputId={`player-${seat}-${box + 1}`} label={`Player ${box + 1} for ${seat}`}
-                      value={pair[box]} players={players} taken={takenBy(values, n, seat, box)} online={online}
+                      value={pair[box]} players={players} others={others} onPickOther={onPickOther} notPaid={notPaid}
+                      taken={takenBy(values, n, seat, box)} online={online}
                       onChange={(id) => set(box, id)} onAdd={onAdd} />
                   ))}
                   {hints?.[seat] && <span className="muted small">was: {hints[seat]}</span>}

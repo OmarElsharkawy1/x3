@@ -1249,6 +1249,24 @@ describe("the night's players", () => {
     await assertFails(api.addEntry(t, p3.id, OMAR.uid));
   });
 
+  it("Save teams puts picked players on the list, even a whole cup of 24 at once", async () => {
+    const clubId = await startClub(OMAR);
+    const omar = as(OMAR);
+    const tid = await api.createTournament(clubId, OMAR.uid, { ...newTournament(4), format: "cup12" });
+    const t = await loadTournament(omar, tid);
+    const ps = [];
+    for (let i = 0; i < 24; i++) ps.push(await api.addPlayer(clubId, OMAR.uid, `Player ${String.fromCharCode(97 + i)}${String.fromCharCode(97 + i)} Test`));
+    const seats = Object.fromEntries(["A", "B", "C", "D"].flatMap((g) => [1, 2, 3].map((k) => `${g}${k}`)).map((s, i) => [s, [ps[2 * i].id, ps[2 * i + 1].id]]));
+    await assertSucceeds(api.saveTeamPlayers(t, seats, { clubId, uid: OMAR.uid, ids: ps.map((p) => p.id) }));
+    expect(await count(`tournaments/${tid}/entries`)).toBe(24);
+    expect(await peek(`tournaments/${tid}/entries/${ps[23].id}`)).toMatchObject({ paid: false, clubId, tid });
+    expect(await peek(`tournaments/${tid}/teams/D3`)).toMatchObject({ playerIds: [ps[22].id, ps[23].id] });
+    // A few at once go in the same write as the teams.
+    const { t: t2, p1, p2 } = await night();
+    await assertSucceeds(api.saveTeamPlayers(t2, { A1: [p1.id, p2.id] }, { clubId: t2.clubId, uid: OMAR.uid, ids: [p1.id, p2.id] }));
+    expect(await count(`tournaments/${t2.id}/entries`)).toBe(2);
+  });
+
   it("a club's list records are found in one query", async () => {
     const { t, p1, p2 } = await night();
     await api.addEntry(t, p1.id, OMAR.uid);

@@ -1,13 +1,10 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useSessionContext } from "../session";
-import { addPlayer, createTournament } from "../data/api";
-import { useAllPlayers, useOnline } from "../data/hooks";
+import { createTournament } from "../data/api";
 import { endTime } from "../lib/schedule";
-import { CUP_GROUPS, CUP_MINUTES, cupEndTime } from "../lib/cup";
-import { toPlayerIds, type SeatPlayers } from "../lib/teamPlayers";
+import { CUP_MINUTES, cupEndTime } from "../lib/cup";
 import type { TeamsPerGroup } from "../lib/types";
-import TeamPlayersFields from "../components/TeamPlayersFields";
 import MinutesInput from "../components/MinutesInput";
 
 const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
@@ -28,9 +25,6 @@ export default function NewTournament() {
     if (k !== 12 && cup && matchMinutes === CUP_MINUTES) setMinutes(20);
     setSize(k);
   };
-  const [seats, setSeats] = useState<SeatPlayers>({});
-  const players = useAllPlayers();
-  const online = useOnline();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -43,9 +37,10 @@ export default function NewTournament() {
       setBusy(true); setErr(null);
       try {
         const id = await createTournament(s.membership!.clubId, s.user!.uid, {
-          name, date, startTime, matchMinutes, teamsPerGroup: n, ...(cup ? { format: "cup12" as const } : {}), teamPlayers: toPlayerIds(seats, n),
+          name, date, startTime, matchMinutes, teamsPerGroup: n, ...(cup ? { format: "cup12" as const } : {}),
         });
-        nav(`/t/${id}`);
+        // Next: the night's players, then the teams.
+        nav(`/t/${id}#teams`);
       } catch (e) { console.error(e); setErr("Couldn't create the tournament. Check your connection and try again."); setBusy(false); }
     }}>
       <h1 style={{ fontSize: 26 }}>New tournament</h1>
@@ -79,12 +74,7 @@ export default function NewTournament() {
           </p>
         )}
       </div>
-      <div className="card stack">
-        <h2>Teams</h2>
-        <p className="muted small">You can leave these empty and fill them in later.</p>
-        <TeamPlayersFields n={n} groups={cup ? CUP_GROUPS : ["A", "B"]} values={seats} onChange={setSeats} players={players ?? []} online={online}
-          onAdd={(playerName) => addPlayer(s.membership!.clubId, s.user!.uid, playerName)} />
-      </div>
+      <p className="muted small">Next you'll add the night's players, then make the teams from them.</p>
       {err && <div className="banner err">{err}</div>}
       <div className="row">
         <button className="btn primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create tournament"}</button>

@@ -1,16 +1,19 @@
-import { useState } from "react";
-import { addPlayer, clearScores, resetTeams, saveTeamPlayers, setFormat } from "../../data/api";
+import { useMemo, useState } from "react";
+import { addEntry, addPlayer, clearScores, resetTeams, saveTeamPlayers, setFormat } from "../../data/api";
 import { useAllPlayers, useOnline } from "../../data/hooks";
 import { fromTeams, toPlayerIds, type SeatPlayers } from "../../lib/teamPlayers";
-import type { GroupId, Match, Team, TeamsPerGroup, Tournament } from "../../lib/types";
+import { isTypedNight } from "../../lib/nightPlayers";
+import type { Entry, GroupId, Match, Team, TeamsPerGroup, Tournament } from "../../lib/types";
 import TeamPlayersFields from "../TeamPlayersFields";
 
 /**
  * The Teams tab's admin card: edit teams (two players per seat), reset teams, and on
  * 8/10-team nights the size switch. `groups` and `n` say which seats this format has.
+ * The boxes offer the night's list first; anyone else picked goes on the list (not paid).
+ * An old typed-name night has no list, so its boxes search the whole shared list.
  */
-export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, allowFormatSwitch }: {
-  t: Tournament; teams: Team[]; matches: Match[]; groups: GroupId[]; n: TeamsPerGroup; uid: string;
+export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid, flash, allowFormatSwitch }: {
+  t: Tournament; teams: Team[]; matches: Match[]; entries: Entry[]; groups: GroupId[]; n: TeamsPerGroup; uid: string;
   flash: (m: string) => void; allowFormatSwitch: boolean;
 }) {
   const [editing, setEditing] = useState(false);
@@ -18,6 +21,25 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
   const [hints, setHints] = useState<Record<string, string>>({});
   const clubPlayers = useAllPlayers();
   const online = useOnline();
+  const typed = isTypedNight(teams, n, entries);
+  const lists = useMemo(() => {
+    const on = new Set(entries.map((e) => e.id));
+    const all = clubPlayers ?? [];
+    return {
+      on,
+      night: all.filter((p) => on.has(p.id)),
+      others: all.filter((p) => !on.has(p.id)),
+      notPaid: new Set(entries.filter((e) => !e.paid).map((e) => e.id)),
+    };
+  }, [clubPlayers, entries]);
+  const save = async () => {
+    const ids = toPlayerIds(seats, n);
+    // Everyone on a team is on the night's list: add anyone picked who isn't (Ruling 3).
+    const missing = [...new Set(Object.values(ids).flat())].filter((id) => !lists.on.has(id));
+    await saveTeamPlayers(t, ids, missing.length ? { clubId: t.clubId, uid, ids: missing } : undefined);
+    setEditing(false);
+    flash("Teams saved");
+  };
   const [confirm, setConfirm] = useState<null | "format" | "reset">(null);
   const [wantN, setWantN] = useState<TeamsPerGroup>(n);
   const anyScores = matches.some((m) => m.score1 != null || m.score2 != null);
@@ -69,10 +91,12 @@ export default function TeamsEditor({ t, teams, matches, groups, n, uid, flash, 
       )}
       {editing && (
         <>
-          <TeamPlayersFields n={n} groups={groups} values={seats} onChange={setSeats} players={clubPlayers ?? []} online={online}
-            hints={hints} onAdd={(name) => addPlayer(t.clubId, uid, name)} />
+          <TeamPlayersFields n={n} groups={groups} values={seats} onChange={setSeats} online={online} hints={hints}
+            players={typed ? clubPlayers ?? [] : lists.night}
+            {...(typed ? {} : { others: lists.others, notPaid: lists.notPaid, onPickOther: (id: string) => addEntry(t, id, uid) })}
+            onAdd={(name) => addPlayer(t.clubId, uid, name)} />
           <div className="row">
-            <button className="btn primary" onClick={async () => { await saveTeamPlayers(t, toPlayerIds(seats, n)); setEditing(false); flash("Teams saved"); }}>Save teams</button>
+            <button className="btn primary" onClick={() => { save().catch((e) => { console.error(e); flash("Couldn't save the teams. Try again."); }); }}>Save teams</button>
             <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
             {locked ? null : confirm !== "reset"
               ? <button className="btn danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>
