@@ -10,7 +10,7 @@ users/{uid}                         self only
 
 clubs/{clubId}                      admins of the club
   name, ownerUid, createdAt
-  finances: true | missing          only clubs with true have Money and Finances (SH-Court); the rules check it
+  finances: true | missing          only clubs with true have Money and Finances (X3); the rules check it
   clubs/{clubId}/admins/{uid}       role: owner | admin, email, displayName, addedAt
 
   ── Finances: only in clubs with finances: true, for the owner and the admins the owner switches on ──
@@ -35,19 +35,26 @@ invites/{email}                     the invited person + club admins
 
 players/{playerId}                  read: anyone · one list shared by every club
   name ("Omar Elsharkawy", tidied), nameKey ("omarelsharkawy": lower-case, a–z and 0–9 only)
-  clubId (home club: the club that added the player), rating (starts at 1000), ratedMatches,
+  clubId (home club: the club that added the player)
+  ratings: { [clubId]: { rating, ratedMatches } }   a player's numbers at each club where they have a rated match;
+                                    each club starts everyone at 1000 and counts only its own nights; missing = none there
+  ratedMatches                      the total across clubs, only so a player with rated matches can't be deleted
   uid (null until accounts exist), createdBy, createdAt
   editedInClub                      the club an admin last renamed from
   · any club's admins add or rename; only the home club's admins delete (and only with 0 rated matches)
-  · rating and ratedMatches are written only by recalculate() (any club's admin may write those two fields)
+  · ratings and ratedMatches are written only by recalculate() (any club's admin may write those two fields);
+    a new player has neither club numbers nor an overall rating (an old app's rating: 1000 is accepted and ignored)
 
   players/{playerId}/ratingEvents/{tid}_{matchId}   read: anyone · write: any club's admin
     one per player per rated match; the id makes a re-run overwrite, never duplicate
-    tid, matchId, date (the night's), key ("{date}T{startTime}~{tid}~{slot 00}~{court}": replay order)
-    before, after, delta (rating, to 0.1), nBefore (ratedMatches before it), k (48 or 32)
+    tid, clubId (the night's club: whose numbers it moves), matchId, date (the night's), key ("{date}T{startTime}~{tid}~{slot 00}~{court}": replay order)
+    before, after, delta (that club's rating, to 0.1), nBefore (matches at that club before it), k (48 or 32)
     gamesFor, gamesAgainst (the score from this player's side), tiebreak: "won" | "lost" | missing
     share, expected (4 decimals), teammateId, opponentIds [id, id], playerId
-    · recalculating from date D restores each player to the before/nBefore of their first event on or after D
+    · recalculating from date D restores each player at each club to the before/nBefore of their first event there on or after D
+
+clubNames/{clubId}                  read: anyone · write: the club's owner
+  name                              the club's name on its public ranking (clubs/{clubId} itself is admins only)
 
 ratings/state                       read: anyone · write: any club's admin
   stale: { [tid]: "YYYY-MM-DD" }    finalized nights changed since they were rated (a score, tiebreak, players,
@@ -91,7 +98,7 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
     · old typed-name nights have none, and keep their Paid ticks in money/{tid}.paid
 ```
 
-Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share Elo) when a night is finalized or the rankings are recalculated, and stored on the players with one event per match. Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.
+Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share Elo) when a night is finalized or the rankings are recalculated, and stored on the players, per club, with one event per match. Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.
 
 ## How it grows into the full SRS model (no migration)
 
