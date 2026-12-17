@@ -20,7 +20,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 - **12-team cup** (`format: "cup12"`, `src/lib/cup.ts`, `CupPage`): groups A–D of 3, each on its own court (A on court 1 … D on 4), 3 group rounds of 35-minute matches by default, **first to 6 games** (a score saves only as 6 v 0–5: "One team needs 6 games (6–0 to 6–5)."), no draws. The 3rd of each group goes out. Quarter-finals QF1 A1 v B2 (court 1), QF2 C1 v D2 (2), QF3 B1 v A2 (3), QF4 D1 v C2 (4); semis QF1/QF2 winners on court 2 and QF3/QF4 on court 3; final on court 2. Its size can't be switched. It has its own page built from the shared parts in `src/components/tournament/`, so a fix to the match card, tables or editor applies to both formats.
 - **Scoring:** games per match, entered by admins. Win 3, draw 1. Tie-breaks in order: points, game difference, games won, head-to-head, seat order. A knockout that ends level on games needs a **tiebreak winner** picked.
 - **Players:** **one list shared by every club** (Omar's decision: one source of truth, and later one global ranking), with names unique across all clubs, picked per team with suggestions; Players page for admins. Any club's admins add or rename; only the club that added a player can delete them.
-  - Each team is two players, picked from the list as you type (`PlayerPicker`). A name that isn't on the list can be added on the spot; the database refuses a duplicate.
+  - Each team is two players, picked as you type (`PlayerPicker`) from the **night's player list** (below); someone on the shared list but not on tonight's list shows under "Add to tonight's list" and goes on it when picked. A name that isn't on the shared list can be added on the spot; the database refuses a duplicate. Old typed-name nights search the whole shared list.
   - Duplicates are judged by the name key: lower-case, only a–z and 0–9 ("Omar El-Sharkawy" = "omar elsharkawy").
   - Match cards show full names on two lines; everywhere else shows the short form "Omar E. & Mohamed H." (full names where two short forms would clash).
   - Old tournaments with typed team names keep showing them.
@@ -32,18 +32,24 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - Every change goes through one `recalculate()` (`api.ts`): it replays every finalized night from the earliest changed date, reading from the server, and writes in an order that a re-run after an interruption finishes. It runs in the admin's browser (Spark plan, no Functions), so finalizing needs a connection.
   - **Rankings** (`/rankings`, public; links on Home, the sign-in screen and every tournament page): players with a rated match, highest first, ties by name, equal ratings share a place, NEW under 5 matches, Share link. Tapping a player opens their history (`/rankings/p/:id`): every match newest first, 20 at a time, with partner, opponents, score ("TB" on a tiebreak) and points.
   - Any club's admin can finalize a night with another club's players, so rating fields, events and `ratings/state` are writable by any admin.
+- **The night's player list** (spec `docs/superpowers/specs/2026-12-17-night-players-list-design.md`, plan `docs/superpowers/plans/2026-12-17-night-players-list.md`): each tournament has its own list of the night's players, filled before the teams (Omar: "We make teams after we know who is confirmed"). It sits at the top of the Teams tab (`NightPlayers`), by name, with each player's team or "No team yet".
+  - **Paid is public** (Omar: seeing others' ticks encourages people to pay): everyone with the link sees ✓ Paid / Not paid; any admin of the night's club ticks it (also in SH-Padel). A tick is one write with no read, so it queues offline. No money amount is shown outside the Money tab.
+  - Admins add from the shared list or a new name ("Add a player"), and remove with an in-page confirmation ("Ali Hassan is on A1. Take them off the list and the team?"); removing takes them off the team too and keeps the scores. Header: "Players · N · M paid", and for admins "20 needed for 10 teams".
+  - A player on a team is on the list: Save teams adds anyone picked who isn't (unpaid), in batches of 8 when there are many (a list record's rule reads its player; a batch may read 20 documents). Team boxes mark unpaid players "not paid".
+  - **New tournament** no longer asks for teams: it creates the night and opens its Teams tab.
+  - Reset teams and 8 ↔ 10 keep the list; deleting a tournament keeps its list (frozen, for the money records). Typed-name nights have no list; giving one players makes it a list night.
 - **Team management:**
   - Edit teams (change players). Changing players keeps scores.
-  - Reset teams clears all players and scores.
+  - Reset teams clears all players and scores (the night's list and its Paid ticks stay).
   - Switching between 8 and 10 teams rebuilds the schedule and clears scores, after confirming. Going to 8 also takes the players off A5 and B5 (it asks first, even with no scores).
   - Clear all scores.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting").
 - **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded.
 - **PWA:** installable, offline Firestore cache (scores entered offline sync later), and an update prompt.
 - **Finances (private, a temporary tool until the Payments feature):** only in clubs with `finances: true` (SH-Court; not SH-Padel), and there only the owner and the admins the owner switches on (**Can see money** on the Admins page) ever see money. It's meant for Sharkawy (owner), Hagar and Anas. The rules enforce it, not just the screens.
-  - **Money tab** on each tournament (4th tab): one fixed fee per player (EGP), a Paid tick per player (typed old teams get two rows), Courts / Snacks / Other expenses, profit (or loss) and where it goes. Ticks use arrayUnion/arrayRemove so two people ticking at once both count.
+  - **Money tab** on each tournament (4th tab): one fixed fee per player (EGP), who paid, Courts / Snacks / Other expenses, profit (or loss) and where it goes. A night with a list counts Paid from the list ("Paid 2 of 3 · Collected 600 · Owed 300", "Not paid yet: …", "Tick who paid on the Teams tab."). A night with no list (older nights, typed teams with two rows each) keeps its own Paid ticks here; they use arrayUnion/arrayRemove so two people ticking at once both count.
   - **Where profit goes:** a split of whole percentages adding up to 100, between the money people and the **Tournament fund**. A night takes its weekday's rule (set on the Finances page; today Saturday = Hagar 90%, Omar 10%, every other night = the fund) the first time its money is entered, and keeps it; "Change for this night" overrides one night. Rounding is down to whole pounds, leftover to the first row. A loss is taken by the fund's share; people get 0.
-  - **Finances page** (`/finances`, button on Home): totals, fund balance, each person's total, every night (links to its Money tab; a deleted tournament keeps its money and says so), who still owes, and the weekday rules.
+  - **Finances page** (`/finances`, button on Home): totals, fund balance, each person's total, every night (links to its Money tab; a deleted tournament keeps its money and says so), who still owes, and the weekday rules. Paid comes from each night's list where it has one (`useClubEntries`, one collection-group query), else from the money record.
 - **Account menu:** tapping the avatar opens a dropdown (it never signs out by itself). It shows name, club and role, and email; a **Club** section when you're in two or more clubs; an **Appearance** choice of System / Light / Dark, saved per device; the version (build time) with **Check for updates** / **Update now**; and **Sign out**. No profile-picture changes: uploads would need Storage, which needs the Blaze plan.
 
 ## Stack
@@ -54,7 +60,7 @@ React 19 + TypeScript + Vite 6, `vite-plugin-pwa`, Firebase JS SDK v11 (Auth wit
 
 ```bash
 npm install
-npm test            # vitest: schedule/standings/bracket, cup, names, team labels, money, clubs, ratings (src/lib/*.test.ts)
+npm test            # vitest: schedule/standings/bracket, cup, names, team labels, night's list, money, clubs, ratings (src/lib/*.test.ts)
 npm run test:rules  # firestore.rules against the Firestore emulator (needs Java; offline demo project)
 npm run dev         # needs .env.local (see .env.example)
 npm run build       # tsc -b && vite build
@@ -70,6 +76,7 @@ src/lib/clubs.ts         clubIdsOf(user) (the clubs listed on a user record)
 src/lib/cup.ts           the 12-team cup: CUP_GROUPS, CUP_SEATS, CUP_QF, buildCupMatches(), cupBracket(), cupScoreError(), cupEndTime()
 src/lib/names.ts         tidyName(), nameKey(), checkName(), shortName(), pickerOptions() (suggestions, did you mean, add)
 src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, takenBy) and teamLabels() (full/short team names)
+src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), nightRows()
 src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
 src/lib/exportImage.ts   renderScheduleImage() canvas PNG (8/10-team and cup layouts) + shareOrDownload()
@@ -77,22 +84,23 @@ src/lib/theme.ts         System/Light/Dark choice (localStorage x3.theme); index
 src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ is set by vite.config.ts)
 src/lib/rating.ts        ratings: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay()
 src/lib/shareLink.ts     shareLink(): the share sheet, or copy the link
-src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, totals, shares (rounding, losses), summarize, defaultFee
+src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, listPayers/paidKeys (Paid from the list), totals, shares (rounding, losses), summarize, defaultFee
 src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches, money,
+                         the night's list: addEntry, addEntriesTo, setEntryPaid, removeEntry, addPlayerToNight,
                          ratings: finalizeNight, undoFinalize, recalculate, markStale)
-src/data/hooks.ts        live listeners: useSession (memberships, switchClub), membershipFor, useTournament, useClubTournaments, useClubAdmins, useAllPlayers, useTeamPlayers, useOnline,
+src/data/hooks.ts        live listeners: useSession (memberships, switchClub), membershipFor, useTournament (with its list: entries), useClubTournaments, useClubAdmins, useAllPlayers, useTeamPlayers, useOnline,
                          ratings: useRatingsState, usePlayerEvents,
-                         money: useMoneyAccess/useCanSeeMoney, useMoneyAccessIds, useMoneyPeople, useMoneyNights, useMoneyRules, useTeamsOnce
+                         money: useMoneyAccess/useCanSeeMoney, useMoneyAccessIds, useMoneyPeople, useMoneyNights, useMoneyRules, useTeamsOnce, useClubEntries
 src/pages/               Home (sign-in, list), NewTournament, TournamentPage (8/10 teams), CupPage (12 teams), MoneyTab, Finances, Players, Admins,
                          Rankings (/rankings), PlayerHistory (/rankings/p/:playerId)
 src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Slot, useCollapsed),
-                         GroupTable, TeamSchedule, TeamsEditor + ClearScores, RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
+                         GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
 src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
 src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
 firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds array-contains (collection group, for deletePlayer);
-                         ratingEvents.date (collection group, for recalculate)
+                         ratingEvents.date (collection group, for recalculate); entries.clubId (collection group, for Finances)
 docs/DATA_MODEL.md       current schema + how it grows
 tests/rules/             rules tests: run the real src/data/api.ts against the emulator as different people
 ```
@@ -119,18 +127,19 @@ tournaments/{tid}/teams/{A1..A5,B1..B5}     group, slot, playerIds[0..2], name (
                                     (all 10 seats always exist; slot 5 unused in 8-team)
 tournaments/{tid}/matches/{id}      id "A-r{round}-{k}" | "SF1" | "SF2" | "F" (cup adds "QF1".."QF4", stage quarter); stage, group, round, slot, court,
                                     team1, team2, placeholder1/2, score1, score2, tiebreakWinner
+tournaments/{tid}/entries/{playerId}  public read; the night's list: paid (bool), clubId (the tournament's), tid, addedBy, addedAt, updatedBy, updatedAt
 ```
 
 - **Standings and the bracket are computed on the client**, never stored. Keep it that way in v0.1.
 - Knockout `team1` and `team2` are written when an admin saves a knockout score; until then they're derived from the standings.
-- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. Nobody can create a club (invite-only). The owner can remove admins; anyone can leave. A tournament is created only as an 8/10-team night (no format, 4 or 5 per group) or a cup (`cup12`, 3 per group), and its format never changes. **Players** are public to read; any club's admins add or rename them (`editedInClub` names the renaming club); only admins of the player's home club delete them. Adding or renaming must write the top-level `playerNames/{nameKey}` lock in the same batch, and the rules refuse a lock that already exists, so the database itself refuses a duplicate name. The rules also check the name's format and that `nameKey` matches the name. A player with rated matches can't be deleted. **Ratings:** events and `ratings/state` are public to read; any club's admin (by their own `users/{uid}.clubId`) may write them and a player's `rating`/`ratedMatches` (nothing else). A finalized tournament can't be deleted. **Money** (`money`, `moneySettings`) exists only in clubs with `finances: true`, and is read and written only by the owner or an admin with a `moneyAccess` record; only the owner creates that record, and only for an existing admin. Removing an admin deletes it in the same batch, and a leftover record without an admin record gives nothing.
+- **Rules summary:** tournaments, teams and matches are public to read. Writes are allowed only for admins of the tournament's club (checked by whether `clubs/{clubId}/admins/{uid}` exists). Subcollection rules check `get()` OR `getAfter()` on the parent, so batched create and delete both work. Club admins and invites are visible only to that club's admins (anyone may read their *own* admin record, so a removed admin's sign-in doesn't hit a permission error). Only the inviting club can re-send an invite. Nobody can create a club (invite-only). The owner can remove admins; anyone can leave. A tournament is created only as an 8/10-team night (no format, 4 or 5 per group) or a cup (`cup12`, 3 per group), and its format never changes. **Players** are public to read; any club's admins add or rename them (`editedInClub` names the renaming club); only admins of the player's home club delete them. Adding or renaming must write the top-level `playerNames/{nameKey}` lock in the same batch, and the rules refuse a lock that already exists, so the database itself refuses a duplicate name. The rules also check the name's format and that `nameKey` matches the name. A player with rated matches can't be deleted. **Ratings:** events and `ratings/state` are public to read; any club's admin (by their own `users/{uid}.clubId`) may write them and a player's `rating`/`ratedMatches` (nothing else). A finalized tournament can't be deleted. **The night's list** (`entries`) is public to read; the tournament's club admins create a record only for an existing player, with only `paid`, `clubId` (the tournament's), `tid`, `addedBy` (themselves) and `addedAt`; a tick changes only `paid`/`updatedBy`/`updatedAt`; a deleted tournament's list can't be changed. **Money** (`money`, `moneySettings`) exists only in clubs with `finances: true`, and is read and written only by the owner or an admin with a `moneyAccess` record; only the owner creates that record, and only for an existing admin. Removing an admin deletes it in the same batch, and a leftover record without an admin record gives nothing.
 
 ## Status and known gaps
 
 - **Firebase is set up and live:** project `x3padel-app` on the free Spark plan, at https://x3padel-app.web.app. Firestore is the Standard edition `(default)` database in `europe-west1`, with delete protection on. Google is the only sign-in provider. `VITE_FIREBASE_AUTH_DOMAIN` is `x3padel-app.web.app`, and `https://x3padel-app.web.app/__/auth/handler` is registered on the Google OAuth web client. Omar's clubs: **SH-Court** (`Tb3eugiN0bkmk1zGUw2J`, Finances on) and **SH-Padel** (`shkgdbs7k3kKYWL8k2Ak`, no Finances), Omar owner of both.
 - **The live web config is committed in `.env.production`.** It's public by design. Vite gives it priority over `.env.local` when building, so `npm run deploy` from any machine targets `x3padel-app`. `npm run dev` doesn't read it: use `.env.local` (emulators, or a copy of the values). Regenerate it with `firebase apps:sdkconfig WEB` on `x3padel-app`.
 - **Traps hit during setup:** a project created with the CLI has no Authentication until someone clicks **Get started** in the console. Without it, sign-in fails with `auth/configuration-not-found`. The Google OAuth web client only exists after the Google provider is enabled, so add the redirect URI after that.
-- **Rules are tested against the emulator** (`npm run test:rules`, 70 tests): every write path in `api.ts`, including the biggest batches (10-team reset, 57 writes), several clubs, the shared name locks (two clubs adding one name at once), creating, resetting and clearing a cup, and the ratings (a cross-club finalize, edits marking nights stale, undo re-rating later nights, an interrupted recalculation finishing exactly, a finalized night refusing delete), plus outsiders, guests and other clubs being refused. That run found and fixed two bugs: a removed admin couldn't sign in again, and re-sending an invite failed. Add a test here whenever a rule or a write path changes.
+- **Rules are tested against the emulator** (`npm run test:rules`, 78 tests): every write path in `api.ts`, including the biggest batches (10-team reset, 57 writes), several clubs, the shared name locks (two clubs adding one name at once), creating, resetting and clearing a cup, and the ratings (a cross-club finalize, edits marking nights stale, undo re-rating later nights, an interrupted recalculation finishing exactly, a finalized night refusing delete), the night's list (adding twice, ticks, removing someone on a team, a deleted night frozen, a whole cup of 24 saved at once), plus outsiders, guests and other clubs being refused. That run found and fixed two bugs: a removed admin couldn't sign in again, and re-sending an invite failed. Add a test here whenever a rule or a write path changes.
 - **Verified on real Firebase:** desktop Google sign-in and club creation, and the deployed rules (guests can read tournaments; club data and writes are refused). **Not yet verified:** sign-in from the installed iPhone app (redirect flow).
 - **iPhone sign-in:** `signInWithRedirect` is used in standalone PWA mode and popups otherwise. After the first deploy, set `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.web.app` and add `https://<project-id>.web.app/__/auth/handler` to the Google OAuth client's authorized redirect URIs, then redeploy.
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.

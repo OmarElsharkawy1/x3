@@ -81,6 +81,12 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
     placeholder1, placeholder2 ("1st Group A" …)
     score1, score2 (games, null = not played), tiebreakWinner: 1 | 2 | null
     updatedBy
+
+  tournaments/{tid}/entries/{playerId}           the night's player list · read: anyone · write: the club's admins
+    paid (bool, public on purpose), clubId (the tournament's club), tid, addedBy, addedAt, updatedBy, updatedAt
+    · one record per player (the id is the player id); everyone on a team is on it
+    · Reset teams and deleting the tournament keep it; the money pages count Paid from it when a night has one
+    · old typed-name nights have none, and keep their Paid ticks in money/{tid}.paid
 ```
 
 Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share Elo) when a night is finalized or the rankings are recalculated, and stored on the players with one event per match. Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.

@@ -1,6 +1,6 @@
 # The night's player list: design
 
-Status: design, not built. Date: 2026-12-17.
+Status: built 2026-12-17 (plan `docs/superpowers/plans/2026-12-17-night-players-list.md`). Date: 2026-12-17.
 
 ## Why
 
