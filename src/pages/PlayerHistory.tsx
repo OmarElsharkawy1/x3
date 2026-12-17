@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { Link, useParams } from "react-router-dom";
-import { useAllPlayers, usePlayerEvents } from "../data/hooks";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { useAllPlayers, useClubNames, usePlayerEvents } from "../data/hooks";
+import { clubStanding, mainClub } from "../lib/rating";
 
 const NOTE = "Points depend on your share of the games compared with what the ratings expected, so a narrow win over a weaker team can lose points.";
 
@@ -11,16 +12,28 @@ const day = (date: string) =>
 /** +8.0, −6.1, 0.0 */
 const signed = (d: number) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toFixed(1)}`;
 
-/** /rankings/p/:playerId: a player's rated matches, newest first, with the points each one moved. */
-export default function PlayerHistory() {
+/** /rankings/p/:playerId, from links shared before rankings were per club: their club with the most matches. */
+export function OldPlayerLink() {
   const { playerId = "" } = useParams();
   const players = useAllPlayers();
-  const { events, more } = usePlayerEvents(playerId);
+  if (players === null) return <div className="center muted">Loading…</div>;
+  const p = players.find((x) => x.id === playerId);
+  const club = p && mainClub(p);
+  return <Navigate replace to={club ? `/rankings/c/${club}/p/${playerId}` : "/rankings"} />;
+}
+
+/** /rankings/c/:clubId/p/:playerId: a player's rated matches at one club, newest first, with the points each one moved. */
+export default function PlayerHistory() {
+  const { clubId = "", playerId = "" } = useParams();
+  const players = useAllPlayers();
+  const clubs = useClubNames();
+  const { events, more } = usePlayerEvents(playerId, clubId);
   const byId = useMemo(() => new Map((players ?? []).map((p) => [p.id, p])), [players]);
   const name = (id: string) => byId.get(id)?.name ?? "Unknown player";
-  const back = <div><Link to="/rankings">← All rankings</Link></div>;
+  const club = clubs?.find((c) => c.id === clubId)?.name ?? "this club";
+  const back = <div><Link to={`/rankings/c/${clubId}`}>← {club} rankings</Link></div>;
 
-  if (players === null) return <div className="center muted">Loading…</div>;
+  if (players === null || clubs === null) return <div className="center muted">Loading…</div>;
   const p = byId.get(playerId);
   if (!p) {
     return (
@@ -34,6 +47,7 @@ export default function PlayerHistory() {
     );
   }
 
+  const here = clubStanding(p, clubId);
   return (
     <div className="stack" style={{ maxWidth: 620 }}>
       {back}
@@ -42,14 +56,16 @@ export default function PlayerHistory() {
           <div className="label">Rating history</div>
           <h1>{p.name}</h1>
         </div>
-        <div className="hist-now">
-          <b>{Math.round(p.rating)}</b>
-          <span className="muted small">{p.ratedMatches} rated {p.ratedMatches === 1 ? "match" : "matches"}</span>
-        </div>
+        {here && (
+          <div className="hist-now">
+            <b>{Math.round(here.rating)}</b>
+            <span className="muted small">{here.ratedMatches} rated {here.ratedMatches === 1 ? "match" : "matches"}</span>
+          </div>
+        )}
       </div>
       <p className="muted small">{NOTE}</p>
       {events === null && <div className="muted">Loading matches…</div>}
-      {events?.length === 0 && <div className="card"><p className="muted">No rated matches yet.</p></div>}
+      {events?.length === 0 && <div className="card"><p className="muted">No rated matches at {club} yet.</p></div>}
       {!!events?.length && (
         <div className="card stack">
           <ol className="hist-list">

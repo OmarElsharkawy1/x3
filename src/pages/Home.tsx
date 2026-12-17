@@ -62,7 +62,7 @@ function Dashboard() {
           <h1>Tournaments</h1>
         </div>
         <div className="row">
-          <Link className="btn" to="/rankings">Rankings</Link>
+          <Link className="btn" to={`/rankings/c/${membership!.clubId}`}>Rankings</Link>
           {canMoney && <Link className="btn" to="/finances">Finances</Link>}
           <Link className="btn primary" to="/new">+ New tournament</Link>
         </div>

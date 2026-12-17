@@ -1,15 +1,40 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { recalculate } from "../data/api";
-import { useAllPlayers, useOnline, useRatingsState } from "../data/hooks";
-import { NEW_BADGE_UNDER, START_RATING } from "../lib/rating";
+import { useAllPlayers, useClubNames, useOnline, useRatingsState } from "../data/hooks";
+import { NEW_BADGE_UNDER, START_RATING, clubRanking } from "../lib/rating";
 import { shareLink } from "../lib/shareLink";
 import { RecalcBanner } from "../components/tournament/RatingsBar";
 
-/** /rankings: one public ranking of every player with a rated match, across all clubs. */
-export default function Rankings() {
+/** /rankings: pick a club. Each club has its own ranking. */
+export function RankingsPicker() {
+  const clubs = useClubNames();
+  return (
+    <div className="stack" style={{ maxWidth: 620 }}>
+      <div className="hero">
+        <div>
+          <div className="label">X3 Padel</div>
+          <h1>Rankings</h1>
+        </div>
+      </div>
+      {clubs === null && <div className="muted">Loading clubs…</div>}
+      {clubs?.length === 0 && <div className="card"><p className="muted">No clubs yet.</p></div>}
+      {!!clubs?.length && (
+        <div className="card stack">
+          <p className="muted small">Each club has its own ranking. Pick one:</p>
+          {clubs.map((c) => <Link key={c.id} className="btn" to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** /rankings/c/:clubId: one club's public ranking, on that club's numbers. */
+export function ClubRankings() {
+  const { clubId = "" } = useParams();
   const { membership } = useSessionContext();
+  const clubs = useClubNames();
   const players = useAllPlayers();
   const stale = useRatingsState();
   const online = useOnline();
@@ -17,13 +42,7 @@ export default function Rankings() {
   const [err, setErr] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
-
-  // Highest first, ties by name; equal ratings share a place (1, 2, 2, 4).
-  const ranked = useMemo(() => {
-    const list = (players ?? []).filter((p) => (p.ratedMatches ?? 0) > 0)
-      .sort((a, b) => b.rating - a.rating || a.name.localeCompare(b.name));
-    return list.map((p) => ({ p, place: list.findIndex((q) => q.rating === p.rating) + 1 }));
-  }, [players]);
+  const ranked = useMemo(() => clubRanking(players ?? [], clubId), [players, clubId]);
 
   const recalc = async () => {
     setBusy(true); setErr(null);
@@ -32,33 +51,53 @@ export default function Rankings() {
     } finally { setBusy(false); }
   };
 
+  if (clubs === null) return <div className="center muted">Loading…</div>;
+  const club = clubs.find((c) => c.id === clubId);
+  if (!club) {
+    return (
+      <div className="stack" style={{ maxWidth: 620 }}>
+        <div className="card stack">
+          <h2>Unknown club</h2>
+          <p className="muted">This club isn't on the list.</p>
+          <div><Link className="btn" to="/rankings">See every club's rankings</Link></div>
+        </div>
+      </div>
+    );
+  }
+  const others = clubs.filter((c) => c.id !== clubId);
+
   return (
     <div className="stack" style={{ maxWidth: 620 }}>
       <div className="hero">
         <div>
-          <div className="label">All clubs</div>
+          <div className="label">{club.name}</div>
           <h1>Rankings</h1>
         </div>
-        <button className="btn" onClick={() => shareLink(`${location.origin}/rankings`, "X3 Padel rankings", "X3 Padel player rankings", flash)}>Share link</button>
+        <button className="btn" onClick={() => shareLink(`${location.origin}/rankings/c/${club.id}`, `${club.name} rankings`, `${club.name} player rankings`, flash)}>Share link</button>
       </div>
+      {others.length > 0 && (
+        <nav className="row" aria-label="Other clubs">
+          {others.map((c) => <Link key={c.id} className="btn" to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
+        </nav>
+      )}
       {membership && stale && Object.keys(stale).length > 0 && <RecalcBanner busy={busy} online={online} err={err} onRun={recalc} />}
       {players === null && <div className="muted">Loading rankings…</div>}
       {players && ranked.length === 0 && (
-        <div className="card"><p className="muted">No rated matches yet. The rankings appear once an organizer finalizes a night.</p></div>
+        <div className="card"><p className="muted">No rated matches at {club.name} yet. The ranking appears once an organizer finalizes a night.</p></div>
       )}
       {ranked.length > 0 && (
         <div className="card">
           <ol className="rank-list">
-            {ranked.map(({ p, place }) => (
+            {ranked.map(({ p, s, place }) => (
               <li key={p.id}>
-                <Link className="rank-row" to={`/rankings/p/${p.id}`}>
+                <Link className="rank-row" to={`/rankings/c/${club.id}/p/${p.id}`}>
                   <span className="rank-pos">{place}</span>
                   <span className="rank-who">
                     <span className="rank-name">{p.name}</span>
-                    {p.ratedMatches < NEW_BADGE_UNDER && <span className="pill rank-new">NEW</span>}
-                    <span className="muted small">{p.ratedMatches} {p.ratedMatches === 1 ? "match" : "matches"}</span>
+                    {s.ratedMatches < NEW_BADGE_UNDER && <span className="pill rank-new">NEW</span>}
+                    <span className="muted small">{s.ratedMatches} {s.ratedMatches === 1 ? "match" : "matches"}</span>
                   </span>
-                  <span className="rank-rating">{Math.round(p.rating)}</span>
+                  <span className="rank-rating">{Math.round(s.rating)}</span>
                 </Link>
               </li>
             ))}
@@ -66,8 +105,9 @@ export default function Rankings() {
         </div>
       )}
       <p className="muted small">
-        Everyone starts at {START_RATING}. Ratings change after an organizer finalizes a night, by each team's share of the games
-        compared with what the ratings expected. NEW means fewer than {NEW_BADGE_UNDER} rated matches. Tap a name to see their matches.
+        Everyone starts at {START_RATING} at each club, and only this club's nights count. Ratings change after an organizer finalizes a night,
+        by each team's share of the games compared with what the ratings expected. NEW means fewer than {NEW_BADGE_UNDER} rated matches here.
+        Tap a name to see their matches.
       </p>
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>

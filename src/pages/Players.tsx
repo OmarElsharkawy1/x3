@@ -4,6 +4,7 @@ import { useSessionContext } from "../session";
 import { membershipFor, useAllPlayers, useOnline } from "../data/hooks";
 import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
 import { checkName, nameKey, pickerOptions, tidyName } from "../lib/names";
+import { clubStanding } from "../lib/rating";
 import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
 
@@ -35,6 +36,11 @@ export default function Players() {
   const clubId = s.membership.clubId;
   const list = players ?? [];
   const nameOf = (id: string, fallback: string) => list.find((p) => p.id === id)?.name ?? fallback;
+  // This club's numbers: each club rates on its own nights.
+  const rated = (p: Player) => {
+    const here = clubStanding(p, clubId);
+    return here ? `${Math.round(here.rating)} · ${here.ratedMatches} ${here.ratedMatches === 1 ? "match" : "matches"}` : "Not rated here yet";
+  };
 
   // Live feedback on the name being added.
   const typed = newName.trim();
@@ -137,7 +143,7 @@ export default function Players() {
                   <div className="prow-head">
                     <div style={{ minWidth: 0 }}>
                       <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>
-                      <div className="muted small">{Math.round(p.rating)} · {p.ratedMatches} {p.ratedMatches === 1 ? "match" : "matches"}</div>
+                      <div className="muted small">{rated(p)}</div>
                     </div>
                     <button className="btn ghost icon" type="button" aria-label={`Edit ${p.name}`} aria-expanded={openId === p.id}
                       onClick={() => { setOpenId(openId === p.id ? null : p.id); setConfirmDel(null); setRowMsg(null); }}>
