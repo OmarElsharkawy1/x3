@@ -3,13 +3,14 @@ import { CUP_GROUPS, CUP_QF, cupBracket, cupEndTime, cupScoreError, type CupBrac
 import { ROUNDS, slotTime } from "../lib/schedule";
 import { groupDone, standings } from "../lib/standings";
 import { labelFor } from "../lib/teamPlayers";
-import type { Match, Player, Team, Tournament } from "../lib/types";
+import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 import Frame from "../components/tournament/Frame";
 import MatchCard from "../components/tournament/MatchCard";
 import { Slot, useCollapsed } from "../components/tournament/RoundSection";
 import GroupTable from "../components/tournament/GroupTable";
 import TeamSchedule from "../components/tournament/TeamSchedule";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
+import NightPlayers from "../components/tournament/NightPlayers";
 import { GROUP_COLOR, teamName, type Labels } from "../components/tournament/shared";
 import MoneyTab from "./MoneyTab";
 
@@ -19,7 +20,7 @@ type Props = { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; i
  * The 12-team cup: groups A–D of 3, each on its own court, first to 6 games; the top 2 of each
  * group play the quarter-finals, then semi-finals and final. Built from the shared tournament parts.
  */
-export default function CupPage({ players, canMoney, signedIn, ...p }: Props & { players: Map<string, Player>; canMoney: boolean; signedIn: boolean }) {
+export default function CupPage({ players, entries, canMoney, signedIn, ...p }: Props & { players: Map<string, Player>; entries: Entry[]; canMoney: boolean; signedIn: boolean }) {
   const b = useMemo(() => cupBracket(p.teams, p.matches), [p.teams, p.matches]);
   return (
     <Frame {...p} canMoney={canMoney} signedIn={signedIn} subtitle="12 teams · 4 groups of 3" endTime={cupEndTime(p.t)}>
@@ -28,6 +29,7 @@ export default function CupPage({ players, canMoney, signedIn, ...p }: Props & {
         {tab === "standings" && <Standings {...p} b={b} />}
         {tab === "teams" && (
           <div className="stack" style={{ gap: 18 }}>
+            <NightPlayers t={p.t} teams={p.teams} entries={entries} isAdmin={p.isAdmin} uid={p.uid} flash={flash} />
             {p.isAdmin && <TeamsEditor t={p.t} teams={p.teams} matches={p.matches} groups={CUP_GROUPS} n={3} uid={p.uid} flash={flash} allowFormatSwitch={false} />}
             <TeamSchedule t={p.t} groups={CUP_GROUPS} n={3} matches={p.matches} labels={p.labels} />
             {p.isAdmin && <ClearScores t={p.t} matches={p.matches} flash={flash} />}

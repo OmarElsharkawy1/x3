@@ -370,3 +370,19 @@ a.fin-night:hover { border-color: var(--muted); }
 .delta { font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
 .delta.up { color: var(--good); }
 .delta.down { color: var(--danger); }
+
+/* The night's players (Teams tab) */
+.night-players { display: grid; gap: 10px; }
+.night-players h2 { margin: 0; }
+.np-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.np-list > li { border-top: 1px solid var(--line); display: grid; gap: 6px; padding: 4px 0; }
+.np-list > li:first-child { border-top: 0; }
+.np-row { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.np-who { flex: 1; min-width: 0; display: grid; }
+.np-name { overflow-wrap: anywhere; font-weight: 600; }
+.np-paid { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.np-paid.on { color: var(--good); }
+button.np-paid { min-width: 76px; min-height: 44px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); cursor: pointer; }
+button.np-paid.on { border-color: currentColor; }
+.np-seat { color: var(--muted); }
+.np-row .x { flex: none; width: 44px; height: 44px; border: 0; background: transparent; color: var(--muted); font-size: 16px; cursor: pointer; }

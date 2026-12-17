@@ -5,7 +5,7 @@ import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import type { StoredEvent } from "../lib/rating";
-import type { Match, Player, Team, Tournament } from "../lib/types";
+import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
   loading: boolean;
@@ -78,21 +78,24 @@ export interface TournamentData {
   tournament: Tournament | null;
   teams: Team[];
   matches: Match[];
+  /** The night's players (tournaments/{tid}/entries), with their Paid ticks. */
+  entries: Entry[];
   fromCache: boolean;
 }
 
-/** Live tournament: the doc plus its teams and matches. Works signed out (read-only). */
+/** Live tournament: the doc plus its teams, matches and player list. Works signed out (read-only). */
 export function useTournament(id: string | undefined): TournamentData {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
-  const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false });
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false, entries: false });
   const [notFound, setNotFound] = useState(false);
   const [fromCache, setFromCache] = useState(false);
 
   useEffect(() => {
     if (!id) return;
-    setLoaded({ t: false, teams: false, matches: false });
+    setLoaded({ t: false, teams: false, matches: false, entries: false });
     const opts = { includeMetadataChanges: true };
     const u1 = onSnapshot(doc(db, "tournaments", id), opts, (s) => {
       setFromCache(s.metadata.fromCache);
@@ -108,15 +111,20 @@ export function useTournament(id: string | undefined): TournamentData {
       setMatches(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Match, "id">) })));
       setLoaded((l) => ({ ...l, matches: true }));
     });
-    return () => { u1(); u2(); u3(); };
+    const u4 = onSnapshot(collection(db, "tournaments", id, "entries"), (s) => {
+      setEntries(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
+      setLoaded((l) => ({ ...l, entries: true }));
+    }, (e) => { console.error(e); setLoaded((l) => ({ ...l, entries: true })); });
+    return () => { u1(); u2(); u3(); u4(); };
   }, [id]);
 
   return {
-    loading: !(loaded.t && (notFound || (loaded.teams && loaded.matches))),
+    loading: !(loaded.t && (notFound || (loaded.teams && loaded.matches && loaded.entries))),
     notFound,
     tournament,
     teams,
     matches,
+    entries,
     fromCache,
   };
 }

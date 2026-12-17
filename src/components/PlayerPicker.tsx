@@ -8,12 +8,13 @@ import type { Player } from "../lib/types";
  * One player box. Type to see matching players; pick one, or add the typed
  * name as a new player. Players already in another box are shown greyed.
  */
-export default function PlayerPicker({ inputId, label, value, players, taken, online, onChange, onAdd }: {
+export default function PlayerPicker({ inputId, label, value, players, taken, takenLabel = (s) => `in ${s}`, online, onChange, onAdd }: {
   inputId: string;
   label: string;
   value: string | null;
   players: Player[];
   taken: Map<string, string>; // playerId → seat it's in
+  takenLabel?: (where: string) => string; // the grey note on a taken player
   online: boolean;
   onChange: (playerId: string | null) => void;
   onAdd: (name: string) => Promise<Player>;
@@ -65,7 +66,7 @@ export default function PlayerPicker({ inputId, label, value, players, taken, on
     return (
       <button key={p.id} type="button" className="opt" aria-disabled={seat ? true : undefined}
         onPointerDown={keep} onMouseDown={keep} onClick={() => { if (!seat) pick(p.id); }}>
-        <span>{p.name}</span>{seat && <span className="small">in {seat}</span>}
+        <span>{p.name}</span>{seat && <span className="small">{takenLabel(seat)}</span>}
       </button>
     );
   };

@@ -5,13 +5,14 @@ import { membershipFor, useCanSeeMoney, useTeamPlayers, useTournament } from "..
 import { endTime, restingSlot, ROUNDS, slotTime } from "../lib/schedule";
 import { bracket, groupDone, standings } from "../lib/standings";
 import { labelFor, teamLabels } from "../lib/teamPlayers";
-import type { Match, Team, Tournament } from "../lib/types";
+import type { Entry, Match, Team, Tournament } from "../lib/types";
 import Frame from "../components/tournament/Frame";
 import MatchCard from "../components/tournament/MatchCard";
 import { Slot, useCollapsed } from "../components/tournament/RoundSection";
 import GroupTable from "../components/tournament/GroupTable";
 import TeamSchedule from "../components/tournament/TeamSchedule";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
+import NightPlayers from "../components/tournament/NightPlayers";
 import { teamName, type Labels } from "../components/tournament/shared";
 import MoneyTab from "./MoneyTab";
 import CupPage from "./CupPage";
@@ -44,14 +45,14 @@ export default function TournamentPage() {
 
   const uid = s.user?.uid ?? "";
   const common = { t, teams: data.teams, matches: data.matches, labels, isAdmin, canMoney, uid, signedIn: Boolean(s.user) };
-  if (t.format === "cup12") return <CupPage {...common} players={teamPlayers.players} />;
+  if (t.format === "cup12") return <CupPage {...common} entries={data.entries} players={teamPlayers.players} />;
 
   return (
     <Frame {...common} subtitle={`${t.teamsPerGroup * 2} teams · 2 groups of ${t.teamsPerGroup}`} endTime={endTime(t)}>
       {(tab, flash) => <>
         {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={uid} />}
         {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
-        {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
+        {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} entries={data.entries} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
         {tab === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} />}
       </>}
     </Frame>
@@ -116,11 +117,12 @@ function StandingsTab({ t, teams, matches, labels }: { t: Tournament; teams: Tea
 
 /* ---------------- teams & team schedule ---------------- */
 
-function TeamsTab({ t, teams, matches, labels, isAdmin, uid, flash }: {
-  t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; uid: string; flash: (m: string) => void;
+function TeamsTab({ t, teams, matches, entries, labels, isAdmin, uid, flash }: {
+  t: Tournament; teams: Team[]; matches: Match[]; entries: Entry[]; labels: Labels; isAdmin: boolean; uid: string; flash: (m: string) => void;
 }) {
   return (
     <div className="stack" style={{ gap: 18 }}>
+      <NightPlayers t={t} teams={teams} entries={entries} isAdmin={isAdmin} uid={uid} flash={flash} />
       {isAdmin && <TeamsEditor t={t} teams={teams} matches={matches} groups={["A", "B"]} n={t.teamsPerGroup} uid={uid} flash={flash} allowFormatSwitch />}
       <TeamSchedule t={t} groups={["A", "B"]} n={t.teamsPerGroup} matches={matches} labels={labels} />
       {isAdmin && <ClearScores t={t} matches={matches} flash={flash} />}
