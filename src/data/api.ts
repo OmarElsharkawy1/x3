@@ -286,7 +286,7 @@ export async function addPlayer(clubId: string, uid: string, rawName: string): P
   const lock = nameLock(key);
   await ensureFree(lock);
   const ref = doc(collection(db, "players"));
-  const player: Omit<Player, "id"> = { name, nameKey: key, clubId, rating: 1000, ratedMatches: 0, uid: null, createdBy: uid };
+  const player: Omit<Player, "id"> = { name, nameKey: key, clubId, ratedMatches: 0, uid: null, createdBy: uid };
   const batch = writeBatch(db);
   batch.set(lock, { playerId: ref.id });
   batch.set(ref, { ...player, createdAt: serverTimestamp() });
@@ -601,15 +601,21 @@ export async function planRecalculation(): Promise<Op[]> {
   }));
   const existing = stored.docs.map((d) => ({ ...d.data(), playerId: d.ref.parent.parent!.id }) as StoredEvent);
   const players: Ratings = {};
-  people.forEach((d) => { players[d.id] = { rating: d.data().rating, ratedMatches: d.data().ratedMatches }; });
+  const totals: Record<string, number> = {};
+  people.forEach((d) => { players[d.id] = d.data().ratings ?? {}; totals[d.id] = d.data().ratedMatches ?? 0; });
 
   const out = replay({ from, nights, existing, players });
   const ops: Op[] = out.events.map(({ playerId, ...e }) => ({ kind: "set" as const, path: ["players", playerId, "ratingEvents", eventId(e.tid, e.matchId)], data: e as unknown as Record<string, unknown> }));
-  for (const [id, r] of Object.entries(out.players)) {
+  for (const [id, clubs] of Object.entries(out.players)) {
     const now = players[id];
-    if (now && (now.rating !== r.rating || now.ratedMatches !== r.ratedMatches)) {
-      ops.push({ kind: "update", path: ["players", id], data: { rating: r.rating, ratedMatches: r.ratedMatches } });
+    if (!now) continue; // a player deleted since their matches were rated
+    const data: Record<string, unknown> = {};
+    for (const [club, s] of Object.entries(clubs)) {
+      if (now[club]?.rating !== s.rating || now[club]?.ratedMatches !== s.ratedMatches) data[`ratings.${club}`] = s;
     }
+    // The total across clubs (only for the delete guard).
+    const total = Object.values({ ...now, ...clubs }).reduce((n, s) => n + s.ratedMatches, 0);
+    if (Object.keys(data).length || total !== totals[id]) ops.push({ kind: "update", path: ["players", id], data: { ...data, ratedMatches: total } });
   }
   for (const o of out.obsolete) ops.push({ kind: "delete", path: ["players", o.playerId, "ratingEvents", o.id] });
   ops.push({ kind: "update", path: ["ratings", "state"], data: Object.fromEntries(Object.keys(stale).map((tid) => [`stale.${tid}`, deleteField()])) });

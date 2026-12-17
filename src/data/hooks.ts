@@ -195,18 +195,31 @@ export function useRatingsState(): Record<string, string> | null {
  * Live: a player's rating events, newest first, pageSize at a time. events is null while loading;
  * more is null when every event is shown.
  */
-export function usePlayerEvents(playerId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
+/** A player's rated matches at one club, newest first, `pageSize` at a time. */
+export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
   const [shown, setShown] = useState(pageSize);
   const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean } | null>(null);
-  useEffect(() => { setShown(pageSize); }, [playerId, pageSize]);
+  const id = `${clubId}|${playerId}`;
+  useEffect(() => { setShown(pageSize); }, [id, pageSize]);
   useEffect(() => onSnapshot(
     // One extra tells whether there are more.
-    query(collection(db, "players", playerId, "ratingEvents"), orderBy("key", "desc"), limit(shown + 1)),
-    (s) => setState({ id: playerId, events: s.docs.slice(0, shown).map((d) => d.data() as StoredEvent), hasMore: s.docs.length > shown }),
-    (e) => { console.error(e); setState({ id: playerId, events: [], hasMore: false }); },
-  ), [playerId, shown]);
-  const mine = state?.id === playerId ? state : null;
+    query(collection(db, "players", playerId, "ratingEvents"), where("clubId", "==", clubId), orderBy("key", "desc"), limit(shown + 1)),
+    (s) => setState({ id, events: s.docs.slice(0, shown).map((d) => d.data() as StoredEvent), hasMore: s.docs.length > shown }),
+    (e) => { console.error(e); setState({ id, events: [], hasMore: false }); },
+  ), [id, playerId, clubId, shown]);
+  const mine = state?.id === id ? state : null;
   return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null };
+}
+
+/** Every club's public name (clubNames), by name; null while loading. */
+export function useClubNames(): { id: string; name: string }[] | null {
+  const [names, setNames] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => onSnapshot(
+    collection(db, "clubNames"),
+    (s) => setNames(s.docs.map((d) => ({ id: d.id, name: String(d.data().name ?? "") })).sort((a, b) => a.name.localeCompare(b.name))),
+    (e) => { console.error(e); setNames([]); },
+  ), []);
+  return names;
 }
 
 export interface AdminRow { uid: string; role: string; email: string; displayName: string }

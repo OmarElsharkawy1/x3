@@ -132,19 +132,25 @@ service cloud.firestore {
     }
 
     // One list for every club. clubId is the club that added the player; only its admins delete them.
+    // Ratings are per club: ratings.{clubId} = {rating, ratedMatches}; ratedMatches is the total.
     match /players/{playerId} {
       allow read: if true;
+      // A new player has no club numbers yet. An app that hasn't updated still sends rating: 1000.
       allow create: if isAdmin(request.resource.data.clubId) && validName(request.resource.data)
-        && request.resource.data.rating == 1000 && request.resource.data.ratedMatches == 0
+        && request.resource.data.get("rating", 1000) == 1000 && !("ratings" in request.resource.data)
+        && request.resource.data.ratedMatches == 0
         && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid
         && nameLockedBy(request.resource.data.nameKey, playerId);
-      // Ratings: any club's admin, and only the rating fields.
-      // Otherwise the writer is an admin of the club that added the player, or of the club the edit names.
+      // Ratings: any club's admin, and only the club numbers and the total. There is no overall
+      // rating any more, so an app that hasn't updated has its Finalize refused as a whole.
+      // A rename: an admin of the club that added the player, or of the club the edit names,
+      // changing only the name.
       allow update: if (isAnyAdmin()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["rating", "ratedMatches"])
-          && request.resource.data.rating is number
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ratings", "ratedMatches"])
+          && request.resource.data.ratings is map
           && request.resource.data.ratedMatches is int && request.resource.data.ratedMatches >= 0)
         || canEditPlayer(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "nameKey", "editedInClub"])
         && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
         && (request.resource.data.nameKey == resource.data.nameKey
             || nameLockedBy(request.resource.data.nameKey, playerId));
@@ -159,6 +165,14 @@ service cloud.firestore {
     // A recalculation reads every event from a date on.
     match /{path=**}/ratingEvents/{eventId} {
       allow read: if true;
+    }
+    // A club's name for its public ranking (clubs/{clubId} is only for its admins).
+    match /clubNames/{clubId} {
+      allow read: if true;
+      allow create, update: if signedIn()
+        && get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(["name"])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0;
     }
     // ratings/state: which finalized nights changed since their ratings were worked out.
     match /ratings/{docId} {

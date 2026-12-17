@@ -32,7 +32,7 @@ import {
 } from "firebase/firestore";
 import type { Match, Team, Tournament } from "../../src/lib/types";
 import { CUP_SEATS } from "../../src/lib/cup";
-import { replay, type Ratings } from "../../src/lib/rating";
+import { replay, type Ratings, type Standing } from "../../src/lib/rating";
 
 // api.ts imports `db` from src/firebase. Swap it for the emulator connection
 // of whoever is "signed in" in the current test step.
@@ -542,8 +542,11 @@ describe("players", () => {
   it("an admin adds a player: the player and the name lock are saved", async () => {
     const clubId = await startClub(OMAR);
     const p = await assertSucceeds(api.addPlayer(clubId, OMAR.uid, "  omar   elsharkawy "));
-    expect(p).toMatchObject({ name: "Omar Elsharkawy", nameKey: "omarelsharkawy", clubId, rating: 1000, ratedMatches: 0, uid: null });
-    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Omar Elsharkawy", nameKey: "omarelsharkawy", createdBy: "omar" });
+    expect(p).toMatchObject({ name: "Omar Elsharkawy", nameKey: "omarelsharkawy", clubId, ratedMatches: 0, uid: null });
+    const stored = (await peek(`players/${p.id}`))!;
+    expect(stored).toMatchObject({ name: "Omar Elsharkawy", nameKey: "omarelsharkawy", createdBy: "omar", ratedMatches: 0 });
+    expect(stored.rating).toBeUndefined();
+    expect(stored.ratings).toBeUndefined();
     expect(await peek(`playerNames/omarelsharkawy`)).toEqual({ playerId: p.id });
   });
 
@@ -573,6 +576,22 @@ describe("players", () => {
     await assertFails(playerBatch(db, clubId, "alihassan", { rating: 1500 }).commit());
     await assertFails(playerBatch(db, clubId, "alihassan", {}, false).commit());
     await assertSucceeds(playerBatch(db, clubId, "alihassan").commit());
+  });
+
+  it("an app that hasn't updated can't write an overall rating, but can still add players", async () => {
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Omar Elsharkawy");
+    await assertFails(updateDoc(doc(db, "players", p.id), { rating: 2000 }));
+    // The old Finalize: events and the overall rating in one batch. All of it is refused.
+    const b = writeBatch(db);
+    b.set(doc(db, "players", p.id, "ratingEvents", "t1_A-r0-0"), { tid: "t1", matchId: "A-r0-0", date: "2026-12-10" });
+    b.update(doc(db, "players", p.id), { rating: 1008, ratedMatches: 1 });
+    await assertFails(b.commit());
+    expect(await count(`players/${p.id}/ratingEvents`)).toBe(0);
+    // A new player can't bring club numbers with them; the old app's "rating: 1000" is still fine.
+    await assertFails(playerBatch(db, clubId, "alihassan", { ratings: {} }).commit());
+    await assertSucceeds(playerBatch(db, clubId, "alihassan", { rating: 1000 }).commit());
   });
 
   it("an admin renames a player; the old name is freed and the new one locked", async () => {
@@ -984,7 +1003,7 @@ describe("ratings", () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore() as unknown as Firestore;
       for (const id of ids) {
-        await setDoc(doc(db, "players", id), { name: `Player ${id}`, nameKey: id, clubId, rating: 1000, ratedMatches: 0, uid: null, createdBy: "seed" });
+        await setDoc(doc(db, "players", id), { name: `Player ${id}`, nameKey: id, clubId, ratedMatches: 0, uid: null, createdBy: "seed" });
       }
     });
     return ids;
@@ -1014,27 +1033,35 @@ describe("ratings", () => {
       matches: matches.docs.map((d) => ({ id: d.id, ...d.data() }) as Match),
     };
   }
-  /** Every player's stored rating and rated matches. */
+  /**
+   * Every player's stored numbers at each club where they have a rated match. Also checks that the
+   * total kept for the delete guard adds up, and that no overall rating is stored.
+   */
   async function ratings(): Promise<Ratings> {
     const out: Ratings = {};
     await env.withSecurityRulesDisabled(async (ctx) => {
       const ps = await getDocs(collection(ctx.firestore() as unknown as Firestore, "players"));
-      ps.forEach((d) => { out[d.id] = { rating: d.data().rating, ratedMatches: d.data().ratedMatches }; });
+      ps.forEach((d) => {
+        const r: Record<string, Standing> = d.data().ratings ?? {};
+        expect(d.data().ratedMatches, d.id).toBe(Object.values(r).reduce((n, x) => n + x.ratedMatches, 0));
+        expect(d.data().rating, d.id).toBeUndefined();
+        out[d.id] = Object.fromEntries(Object.entries(r).filter(([, x]) => x.ratedMatches > 0));
+      });
     });
     return out;
   }
   /** What finalizing only `nights` from scratch would give everyone (the unit-tested replay as the oracle). */
   function fresh(ids: string[], nights: Awaited<ReturnType<typeof night>>[]): Ratings {
-    const start = Object.fromEntries(ids.map((id) => [id, { rating: 1000, ratedMatches: 0 }]));
     const done = nights.map((n) => ({ ...n, t: { ...n.t, finalizedAt: n.t.finalizedAt ?? 1 } }));
-    return { ...start, ...replay({ from: "2000-01-01", nights: done, existing: [], players: start }).players };
+    const out = replay({ from: "2000-01-01", nights: done, existing: [], players: {} }).players;
+    return Object.fromEntries(ids.map((id) => [id, out[id] ?? {}]));
   }
   /** A 10-team night in Omar's club with 20 seeded players and every group match scored. */
-  async function tenTeamNight(clubId: string, ids: string[], date = "2026-12-10") {
+  async function tenTeamNight(clubId: string, ids: string[], date = "2026-12-10", who = OMAR) {
     const seats = ["A1", "A2", "A3", "A4", "A5", "B1", "B2", "B3", "B4", "B5"];
     const teamPlayers = Object.fromEntries(seats.map((s, i) => [s, [ids[2 * i], ids[2 * i + 1]]]));
-    as(OMAR);
-    const tid = await api.createTournament(clubId, OMAR.uid, { ...newTournament(5), date, teamPlayers });
+    as(who);
+    const tid = await api.createTournament(clubId, who.uid, { ...newTournament(5), date, teamPlayers });
     await scoreGroups(tid, false);
     return tid;
   }
@@ -1052,7 +1079,10 @@ describe("ratings", () => {
     await assertSucceeds(api.finalizeNight(await loadTournament(karim, tid)));
 
     const p = (await peek(`players/${courtPlayer}`))!;
-    expect(p.rating).not.toBe(1000);
+    // The night counts for SH-Padel's ranking, not the player's home club.
+    expect(p.ratings[c2].rating).not.toBe(1000);
+    expect(p.ratings[c2].ratedMatches).toBe(2);
+    expect(p.ratings[c1]).toBeUndefined();
     expect(p.ratedMatches).toBe(2);
     expect(await count(`players/${courtPlayer}/ratingEvents`)).toBe(2);
     expect((await peek(`tournaments/${tid}`))!.finalizedAt).toBeDefined();
@@ -1073,12 +1103,14 @@ describe("ratings", () => {
     for (const db of [guest, as(EVE)]) {
       await assertFails(setDoc(doc(db, "players", "p1", "ratingEvents", "x"), { date: "2026-12-10" }));
       await assertFails(updateDoc(doc(db, "players", "p1"), { rating: 2000 }));
+      await assertFails(updateDoc(doc(db, "players", "p1"), { ratings: { [c1]: { rating: 2000, ratedMatches: 1 } } }));
       await assertFails(setDoc(doc(db, "ratings", "state"), { stale: {} }));
     }
     // Naming Omar's club on your own user record doesn't make you its admin.
     const eve = as(EVE);
     await setDoc(doc(eve, "users", "eve"), { clubId: c1 });
     await assertFails(updateDoc(doc(eve, "players", "p1"), { rating: 2000 }));
+    await assertFails(updateDoc(doc(eve, "players", "p1"), { "ratings.x": { rating: 2000, ratedMatches: 1 } }));
     await assertFails(setDoc(doc(eve, "ratings", "state"), { stale: {} }));
   });
 
@@ -1092,7 +1124,9 @@ describe("ratings", () => {
     await assertFails(api.deleteTournament(tid));
 
     await api.undoFinalize(await loadTournament(omar, tid));
-    expect(await peek("players/p1")).toMatchObject({ rating: 1000, ratedMatches: 0 });
+    const p1 = (await peek("players/p1"))!;
+    expect(p1.ratedMatches).toBe(0);
+    expect(Object.values(p1.ratings ?? {}).filter((x: any) => x.ratedMatches > 0)).toEqual([]);
     expect(await count("players/p1/ratingEvents")).toBe(0);
     expect((await peek(`tournaments/${tid}`))!.finalizedAt).toBeUndefined();
     await assertSucceeds(api.deleteTournament(tid));
@@ -1152,6 +1186,51 @@ describe("ratings", () => {
     expect(await api.recalculate(5)).toBe(80);
     expect((await peek("ratings/state"))!.stale).toEqual({});
     expect(await ratings()).toEqual(fresh(ids, [await night(omar, tid)]));
+  });
+
+  it("a night moves only its own club's ratings", async () => {
+    const c1 = await startClub(OMAR, "X3");
+    const c2 = await startClub(KARIM, "SH-Padel");
+    const ids = await seedPlayers(c1, "p", 20);
+    const first = await tenTeamNight(c1, ids, "2026-12-10");
+    const second = await tenTeamNight(c2, [...ids].reverse(), "2026-12-12", KARIM);
+    const omar = as(OMAR);
+    await api.finalizeNight(await loadTournament(omar, first));
+    const karim = as(KARIM);
+    await api.finalizeNight(await loadTournament(karim, second));
+
+    const both = await ratings();
+    expect(both).toEqual(fresh(ids, [await night(karim, first), await night(karim, second)]));
+    expect(Object.keys(both.p1).sort()).toEqual([c1, c2].sort());
+    const events = await getDocs(collectionGroup(asGuest(), "ratingEvents"));
+    expect(events.size).toBe(160);
+    events.forEach((d) => expect(d.data().clubId).toBe(d.data().tid === first ? c1 : c2));
+
+    await api.undoFinalize(await loadTournament(as(OMAR), first));
+    const after = await ratings();
+    expect(after).toEqual(fresh(ids, [await night(karim, second)]));
+    for (const id of ids) {
+      expect(after[id][c2]).toEqual(both[id][c2]);
+      expect(after[id][c1]).toBeUndefined();
+    }
+  });
+});
+
+describe("club names", () => {
+  it("anyone reads; only the owner writes a name", async () => {
+    const c1 = await startClub(OMAR, "X3");
+    await addAdmin(OMAR, c1, SARA);
+    await assertSucceeds(setDoc(doc(as(OMAR), "clubNames", c1), { name: "X3" }));
+    await assertSucceeds(getDoc(doc(asGuest(), "clubNames", c1)));
+    await assertSucceeds(getDocs(collection(asGuest(), "clubNames")));
+    await assertFails(setDoc(doc(as(SARA), "clubNames", c1), { name: "Sara's club" }));
+    await assertFails(setDoc(doc(as(EVE), "clubNames", c1), { name: "Eve's club" }));
+    await assertFails(setDoc(doc(asGuest(), "clubNames", c1), { name: "Guests" }));
+    await assertFails(setDoc(doc(as(OMAR), "clubNames", c1), { name: "" }));
+    await assertFails(setDoc(doc(as(OMAR), "clubNames", c1), { name: "X3", extra: 1 }));
+    await assertFails(setDoc(doc(as(OMAR), "clubNames", "club-someone"), { name: "Not mine" }));
+    await assertFails(deleteDoc(doc(as(SARA), "clubNames", c1)));
+    expect(await peek(`clubNames/${c1}`)).toEqual({ name: "X3" });
   });
 });
 
