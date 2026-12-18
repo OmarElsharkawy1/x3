@@ -36,6 +36,12 @@ service cloud.firestore {
         && d.name.matches("^[A-Za-z .'-]+$")
         && d.nameKey == d.name.lower().replace("[^a-z0-9]", "") && d.nameKey.size() > 0;
     }
+    // A nickname (shown in place of "Ahmed A."): none, or English letters and digits with at least
+    // one letter, up to 15 (nicknameFormatError() in src/lib/names.ts). Uniqueness is the app's check.
+    function validNickname(d) {
+      return !("nickname" in d) || (d.nickname is string && d.nickname.size() >= 1 && d.nickname.size() <= 15
+        && d.nickname.matches("^[A-Za-z0-9 .'-]+$") && d.nickname.matches(".*[A-Za-z].*"));
+    }
 
     // Each person can read and write only their own user record.
     match /users/{uid} {
@@ -143,15 +149,16 @@ service cloud.firestore {
         && nameLockedBy(request.resource.data.nameKey, playerId);
       // Ratings: any club's admin, and only the club numbers and the total. There is no overall
       // rating any more, so an app that hasn't updated has its Finalize refused as a whole.
-      // A rename: an admin of the club that added the player, or of the club the edit names,
-      // changing only the name.
+      // A rename or a nickname: an admin of the club that added the player, or of the club the
+      // edit names, changing only the name and the nickname.
       allow update: if (isAnyAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ratings", "ratedMatches"])
           && request.resource.data.ratings is map
           && request.resource.data.ratedMatches is int && request.resource.data.ratedMatches >= 0)
         || canEditPlayer(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "nameKey", "editedInClub"])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "nameKey", "editedInClub", "nickname"])
         && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
+        && validNickname(request.resource.data)
         && (request.resource.data.nameKey == resource.data.nameKey
             || nameLockedBy(request.resource.data.nameKey, playerId));
       allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0;

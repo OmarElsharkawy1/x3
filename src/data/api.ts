@@ -33,7 +33,7 @@ import { auth, db } from "../firebase";
 import { buildMatches, GROUPS } from "../lib/schedule";
 import { buildCupMatches, CUP_KO_COURTS, CUP_SEATS } from "../lib/cup";
 import { clubIdsOf } from "../lib/clubs";
-import { checkName, nameKey, tidyName } from "../lib/names";
+import { checkName, nameKey, nicknameFormatError, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { MoneyNight, MoneyRules } from "../lib/money";
 import type { Entry, Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
@@ -298,22 +298,42 @@ export async function addPlayer(clubId: string, uid: string, rawName: string): P
  * Renames a player, keeping their ID, history and rating. Frees the old name.
  * Any club's admins can rename: `clubId` is the club you're renaming in.
  */
-export async function renamePlayer(p: Player, rawName: string, clubId: string): Promise<Player> {
+/**
+ * Renames a player and, when `rawNickname` is given, sets their nickname ("" removes it), in one write. Without it the
+ * nickname stays as it is. Uniqueness of a nickname is checked by the page (checkNickname), its format here and by the rules.
+ */
+export async function renamePlayer(p: Player, rawName: string, clubId: string, rawNickname?: string): Promise<Player> {
   const name = validName(rawName);
   const key = nameKey(name);
   const ref = doc(db, "players", p.id);
+  let nick: Record<string, unknown> = {};
+  let nickname = p.nickname;
+  if (rawNickname !== undefined) {
+    const problem = nicknameFormatError(rawNickname);
+    if (problem) throw new Error(problem);
+    const next = tidyName(rawNickname);
+    if (next !== (p.nickname ?? "")) {
+      nick = { nickname: next || deleteField() };
+      nickname = next || undefined;
+    }
+  }
+  const after = (q: Player): Player => {
+    const out = { ...q, name };
+    if (nickname) out.nickname = nickname; else delete out.nickname;
+    return out;
+  };
   if (key === p.nameKey) {
-    await updateDoc(ref, { name, editedInClub: clubId });
-    return { ...p, name };
+    await updateDoc(ref, { name, editedInClub: clubId, ...nick });
+    return after(p);
   }
   const lock = nameLock(key);
   await ensureFree(lock);
   const batch = writeBatch(db);
   batch.delete(nameLock(p.nameKey));
   batch.set(lock, { playerId: p.id });
-  batch.update(ref, { name, nameKey: key, editedInClub: clubId });
+  batch.update(ref, { name, nameKey: key, editedInClub: clubId, ...nick });
   await commitWithLock(batch, lock);
-  return { ...p, name, nameKey: key };
+  return after({ ...p, nameKey: key });
 }
 
 /** Deletes a player who isn't on any team. Only the club that added them; the rules also require 0 rated matches. */

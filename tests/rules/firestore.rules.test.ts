@@ -720,6 +720,48 @@ describe("players", () => {
     expect(await count("players")).toBe(1);
   });
 
+  it("an admin sets, changes and clears a nickname; another club's admin can too", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ahmed Awad");
+    const r = await assertSucceeds(api.renamePlayer(p, p.name, clubId, "awad"));
+    expect(r).toMatchObject({ name: "Ahmed Awad", nickname: "Awad" });
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ahmed Awad", nameKey: "ahmedawad", nickname: "Awad" });
+    const sara = await startClub(SARA, "SH-Padel");
+    as(SARA);
+    const r2 = await assertSucceeds(api.renamePlayer(r, r.name, sara, "Wadi"));
+    expect(await peek(`players/${p.id}`)).toMatchObject({ nickname: "Wadi", editedInClub: sara });
+    const r3 = await assertSucceeds(api.renamePlayer(r2, r2.name, sara, ""));
+    expect(r3.nickname).toBeUndefined();
+    expect(await peek(`players/${p.id}`)).not.toHaveProperty("nickname");
+  });
+
+  it("a rename and a nickname in one write; a rename without a nickname keeps it", async () => {
+    const clubId = await startClub(OMAR);
+    as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ahmed Awaad");
+    const r = await assertSucceeds(api.renamePlayer(p, "Ahmed Awad", clubId, "Awad"));
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ahmed Awad", nameKey: "ahmedawad", nickname: "Awad" });
+    expect(await peek("playerNames/ahmedawad")).toEqual({ playerId: p.id });
+    expect(await peek("playerNames/ahmedawaad")).toBeUndefined();
+    await assertSucceeds(api.renamePlayer(r, "Ahmed Awwad", clubId));
+    expect(await peek(`players/${p.id}`)).toMatchObject({ name: "Ahmed Awwad", nickname: "Awad" });
+  });
+
+  it("the database refuses a bad nickname, and outsiders", async () => {
+    const clubId = await startClub(OMAR);
+    const db = as(OMAR);
+    const p = await api.addPlayer(clubId, OMAR.uid, "Ahmed Awad");
+    for (const nickname of ["Abcdefghijklmnop", "22", "Awad!", 5, ""]) {
+      await assertFails(updateDoc(doc(db, "players", p.id), { nickname, editedInClub: clubId }));
+    }
+    await assertFails(updateDoc(doc(db, "players", p.id), { nickname: "Awad", ratedMatches: 3 }));
+    await expect(api.renamePlayer(p, p.name, clubId, "Awad!")).rejects.toThrow("Use English letters and numbers only.");
+    await assertFails(updateDoc(doc(asGuest(), "players", p.id), { nickname: "Awad" }));
+    await assertFails(updateDoc(doc(as(EVE), "players", p.id), { nickname: "Awad", editedInClub: "club-eve" }));
+    expect(await peek(`players/${p.id}`)).not.toHaveProperty("nickname");
+  });
+
   it("the database refuses a hand-made rename to a taken name, with or without the lock", async () => {
     const clubId = await startClub(OMAR);
     const db = as(OMAR);
