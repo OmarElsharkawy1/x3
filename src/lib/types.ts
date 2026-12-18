@@ -1,7 +1,8 @@
 // Firestore document shapes (see docs/DATA_MODEL.md).
 
-export type GroupId = "A" | "B";
-export type TeamsPerGroup = 4 | 5;
+export type GroupId = "A" | "B" | "C" | "D";
+/** 4 or 5: two groups (8 or 10 teams). 3: the 12-team cup, four groups of 3. */
+export type TeamsPerGroup = 3 | 4 | 5;
 
 export interface Tournament {
   id: string;
@@ -12,26 +13,58 @@ export interface Tournament {
   matchMinutes: number; // 20
   courts: number; // 4
   teamsPerGroup: TeamsPerGroup;
+  /** "cup12": 12 teams in groups A–D of 3, quarter-finals, first to 6 games. Absent on 8/10-team nights. */
+  format?: "cup12";
   knockoutCourts: { sf1: number; sf2: number; final: number };
   status: "active" | "completed";
+  /** Set when an admin finalizes the night: its matches count for the ratings, and it can't be reset or deleted. */
+  finalizedAt?: unknown;
   createdBy: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
 
-/** Team ids are the seat: "A1".."A5", "B1".."B5". Slot 5 is ignored in 8-team format. */
+/** Team ids are the seat: "A1".."A5", "B1".."B5" (slot 5 ignored with 8 teams), or "A1".."D3" in the cup. */
 export interface Team {
   id: string;
   group: GroupId;
   slot: number; // 1..5
   name: string;
-  playerIds?: string[]; // future: links to global players
+  playerIds?: string[]; // players/{id}; empty or absent on old tournaments with a typed name
 }
 
-export type Stage = "group" | "semi" | "final";
+/** players/{playerId}: one list for every club. The name is unique across clubs (playerNames/{nameKey}). */
+export interface Player {
+  id: string;
+  name: string; // "Omar Elsharkawy", tidied
+  nameKey: string; // "omarelsharkawy"
+  clubId: string; // the club that added the player (only its admins delete them)
+  editedInClub?: string; // the club the last rename was made in
+  nickname?: string; // shown in place of the short form ("Awad" for Ahmed Awad); missing = none
+  /** Numbers per club: each club starts everyone at 1000 and counts only its own nights. */
+  ratings?: Record<string, { rating: number; ratedMatches: number }>;
+  ratedMatches: number; // total across clubs (a player with any rated match can't be deleted)
+  uid: string | null; // future: linked account
+  createdBy: string;
+  createdAt?: unknown;
+}
+
+/** tournaments/{tid}/entries/{playerId}: one player on a night's list, with their Paid tick. Public. */
+export interface Entry {
+  id: string; // the player's id
+  paid: boolean;
+  clubId: string; // the tournament's club (for one query across a club's nights)
+  tid: string;
+  addedBy: string;
+  addedAt?: unknown;
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
+
+export type Stage = "group" | "quarter" | "semi" | "final";
 
 export interface Match {
-  id: string; // "A-r0-0", "SF1", "SF2", "F"
+  id: string; // "A-r0-0", "QF1".."QF4" (cup), "SF1", "SF2", "F"
   stage: Stage;
   group: GroupId | null;
   round: number; // group round index, or slot index for knockouts

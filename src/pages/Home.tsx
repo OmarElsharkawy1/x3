@@ -2,8 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { signInWithGoogle, signOut } from "../data/api";
-import { friendlyAuthError, useClubTournaments } from "../data/hooks";
-import { endTime, slotTime } from "../lib/schedule";
+import { friendlyAuthError, useCanSeeMoney, useClubTournaments } from "../data/hooks";
+import { slotTime } from "../lib/schedule";
+import { finishTime, teamCount } from "../lib/cup";
 
 export default function Home() {
   const s = useSessionContext();
@@ -25,6 +26,7 @@ function SignIn({ error }: { error: string | null }) {
           setBusy(true); setErr(null);
           try { await signInWithGoogle(); } catch (e) { setErr(friendlyAuthError(e)); } finally { setBusy(false); }
         }}>Sign in with Google</button>
+        <Link className="btn" to="/rankings">See the player rankings</Link>
         {err && <div className="banner err">{err}</div>}
       </div>
     </div>
@@ -41,7 +43,7 @@ function NoClub() {
       <div className="card stack">
         <h2>You're not an organizer yet</h2>
         <p>Only people the organizers invite can manage tournaments here. Ask an organizer to invite <b>{s.user?.email}</b> from their Admins page, then sign in again.</p>
-        <p className="muted small">Here for the scores? Open the tournament link you were sent. You don't need to sign in for that.</p>
+        <p className="muted small">Here for the scores? Open the tournament link you were sent, or see the <Link to="/rankings">player rankings</Link>. You don't need to sign in for either.</p>
         <div><button className="btn" onClick={() => signOut()}>Sign out</button></div>
       </div>
     </div>
@@ -49,8 +51,9 @@ function NoClub() {
 }
 
 function Dashboard() {
-  const { membership } = useSessionContext();
+  const { membership, user } = useSessionContext();
   const list = useClubTournaments(membership!.clubId);
+  const canMoney = useCanSeeMoney(membership, user?.uid);
   return (
     <>
       <div className="hero">
@@ -58,7 +61,11 @@ function Dashboard() {
           <div className="label">{membership!.clubName}</div>
           <h1>Tournaments</h1>
         </div>
-        <Link className="btn primary" to="/new">+ New tournament</Link>
+        <div className="row">
+          <Link className="btn" to={`/rankings/c/${membership!.clubId}`}>Rankings</Link>
+          {canMoney && <Link className="btn" to="/finances">Finances</Link>}
+          <Link className="btn primary" to="/new">+ New tournament</Link>
+        </div>
       </div>
       {list === null && <div className="muted">Loading tournaments…</div>}
       {list?.length === 0 && (
@@ -75,10 +82,10 @@ function Dashboard() {
               <h3>{t.name}</h3>
               <div className="muted small">
                 {new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
-                {" · "}{slotTime(t.startTime, t.matchMinutes, 0)} – {endTime(t)}
+                {" · "}{slotTime(t.startTime, t.matchMinutes, 0)} – {finishTime(t)}
               </div>
             </div>
-            <span className="pill">{t.teamsPerGroup * 2} teams</span>
+            <span className="pill">{teamCount(t)} teams</span>
           </Link>
         ))}
       </div>

@@ -1,36 +1,61 @@
-import { Link, Route, Routes } from "react-router-dom";
+import { useRef } from "react";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useOnline, useSession } from "./data/hooks";
 import { SessionContext } from "./session";
 import { firebaseConfigured, usingEmulators } from "./firebase";
-import { signOut } from "./data/api";
 import Home from "./pages/Home";
 import NewTournament from "./pages/NewTournament";
 import TournamentPage from "./pages/TournamentPage";
 import Admins from "./pages/Admins";
+import Players from "./pages/Players";
+import Finances from "./pages/Finances";
+import { ClubRankings, RankingsPicker } from "./pages/Rankings";
+import PlayerHistory, { OldPlayerLink } from "./pages/PlayerHistory";
 import InstallHint from "./components/InstallHint";
+import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
+import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
+import { BackButton, UpLink, useTrail } from "./nav";
 
 export default function App() {
   const session = useSession();
   const online = useOnline();
-  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW();
+  useTrail();
+  const { pathname } = useLocation();
+  const sideways = pathname === "/players" || pathname === "/admins"; // Players ↔ Admins swap the screen
+  const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
+  const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
+    onRegisteredSW(_url, r) { registration.current = r; },
+  });
+  const checkForUpdate = async (): Promise<UpdateCheck> => {
+    const r = registration.current;
+    if (!r) return "unavailable";
+    if (!navigator.onLine) throw new Error("offline");
+    await withTimeout(r.update(), SERVER_TIMEOUT_MS);
+    return r.installing || r.waiting ? "found" : "none";
+  };
+  // On a first visit no service worker controls the page yet, so the new version is already active and a plain
+  // reload is all it takes (asking it to take over would wait for an event that never comes).
+  const applyUpdate = () => (navigator.serviceWorker?.controller ? updateServiceWorker(true) : location.reload());
 
   return (
     <SessionContext.Provider value={session}>
       <header className="appbar">
-        <Link to="/" className="brand" aria-label="X3 Padel home">
+        <BackButton />
+        <UpLink to="/" className="brand" aria-label="X3 Padel home">
           <span className="x3">X3</span>
           <span className="padel">PADEL</span>
-        </Link>
+        </UpLink>
         <span className="spacer" />
         {session.user && (
           <>
-            {session.membership && <Link to="/admins" className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>}
-            <button className="iconbtn" onClick={() => signOut()} title={`Signed in as ${session.user.email ?? ""}. Sign out`} aria-label="Sign out">
-              {session.user.photoURL
-                ? <img className="avatar" src={session.user.photoURL} alt="" referrerPolicy="no-referrer" />
-                : <span className="avatar" />}
-            </button>
+            {session.membership && <>
+              <Link to="/players" replace={sideways} className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
+              <Link to="/admins" replace={sideways} className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
+            </>}
+            <AccountMenu user={session.user} membership={session.membership} memberships={session.memberships}
+              onSwitchClub={session.switchClub} needRefresh={needRefresh}
+              onUpdate={applyUpdate} checkForUpdate={checkForUpdate} />
           </>
         )}
       </header>
@@ -46,14 +71,20 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/new" element={<NewTournament />} />
           <Route path="/admins" element={<Admins />} />
+          <Route path="/players" element={<Players />} />
+          <Route path="/finances" element={<Finances />} />
+          <Route path="/rankings" element={<RankingsPicker />} />
+          <Route path="/rankings/c/:clubId" element={<ClubRankings />} />
+          <Route path="/rankings/c/:clubId/p/:playerId" element={<PlayerHistory />} />
+          <Route path="/rankings/p/:playerId" element={<OldPlayerLink />} />
           <Route path="/t/:id" element={<TournamentPage />} />
-          <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><Link className="btn" to="/">Go home</Link></div></div>} />
+          <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><UpLink className="btn" to="/">Go home</UpLink></div></div>} />
         </Routes>
       </main>
       {needRefresh && (
         <div className="toast" role="status">
           A new version of X3 Padel is ready.
-          <button className="btn primary sm" onClick={() => updateServiceWorker(true)}>Reload</button>
+          <button className="btn primary sm" onClick={applyUpdate}>Reload</button>
         </div>
       )}
     </SessionContext.Provider>

@@ -1,21 +1,33 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, doc, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
-import { loadMembership, type Membership } from "./api";
-import type { Match, Team, Tournament } from "../lib/types";
+import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
+import type { MoneyNight, MoneyRules, Split } from "../lib/money";
+import type { StoredEvent } from "../lib/rating";
+import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
   loading: boolean;
   user: User | null;
+  /** The club the app is showing. */
   membership: Membership | null;
-  setMembership: (m: Membership | null) => void;
+  /** Every club you're an admin of. */
+  memberships: Membership[];
+  /** Shows another of your clubs; remembered on your record. Works offline. */
+  switchClub: (clubId: string) => void;
   error: string | null;
 }
 
+const NO_CLUBS: Memberships = { current: null, all: [] };
+
+/** Your membership of a tournament's club, whichever club is current. */
+export const membershipFor = (s: Pick<Session, "memberships">, clubId: string | undefined): Membership | null =>
+  s.memberships.find((m) => m.clubId === clubId) ?? null;
+
 export function useSession(): Session {
   const [user, setUser] = useState<User | null>(null);
-  const [membership, setMembership] = useState<Membership | null>(null);
+  const [clubs, setClubs] = useState<Memberships>(NO_CLUBS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -23,11 +35,11 @@ export function useSession(): Session {
     getRedirectResult(auth).catch((e) => setError(friendlyAuthError(e)));
     return onAuthStateChanged(auth, async (u) => {
       setUser(u);
-      setMembership(null);
+      setClubs(NO_CLUBS);
       if (!u) { setLoading(false); return; }
       setLoading(true);
       try {
-        setMembership(await loadMembership(u));
+        setClubs(await loadMemberships(u));
         setError(null);
       } catch (e) {
         console.error(e);
@@ -38,7 +50,12 @@ export function useSession(): Session {
     });
   }, []);
 
-  return { loading, user, membership, setMembership, error };
+  const switchClub = useCallback((clubId: string) => {
+    setClubs((c) => ({ ...c, current: c.all.find((m) => m.clubId === clubId) ?? c.current }));
+    if (user) saveCurrentClub(user.uid, clubId).catch((e) => console.error(e));
+  }, [user]);
+
+  return { loading, user, membership: clubs.current, memberships: clubs.all, switchClub, error };
 }
 
 export function friendlyAuthError(e: any): string {
@@ -61,21 +78,24 @@ export interface TournamentData {
   tournament: Tournament | null;
   teams: Team[];
   matches: Match[];
+  /** The night's players (tournaments/{tid}/entries), with their Paid ticks. */
+  entries: Entry[];
   fromCache: boolean;
 }
 
-/** Live tournament: the doc plus its teams and matches. Works signed out (read-only). */
+/** Live tournament: the doc plus its teams, matches and player list. Works signed out (read-only). */
 export function useTournament(id: string | undefined): TournamentData {
   const [tournament, setTournament] = useState<Tournament | null>(null);
   const [teams, setTeams] = useState<Team[]>([]);
   const [matches, setMatches] = useState<Match[]>([]);
-  const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false });
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false, entries: false });
   const [notFound, setNotFound] = useState(false);
   const [fromCache, setFromCache] = useState(false);
 
   useEffect(() => {
     if (!id) return;
-    setLoaded({ t: false, teams: false, matches: false });
+    setLoaded({ t: false, teams: false, matches: false, entries: false });
     const opts = { includeMetadataChanges: true };
     const u1 = onSnapshot(doc(db, "tournaments", id), opts, (s) => {
       setFromCache(s.metadata.fromCache);
@@ -91,17 +111,45 @@ export function useTournament(id: string | undefined): TournamentData {
       setMatches(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Match, "id">) })));
       setLoaded((l) => ({ ...l, matches: true }));
     });
-    return () => { u1(); u2(); u3(); };
+    const u4 = onSnapshot(collection(db, "tournaments", id, "entries"), (s) => {
+      setEntries(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
+      setLoaded((l) => ({ ...l, entries: true }));
+    }, (e) => { console.error(e); setLoaded((l) => ({ ...l, entries: true })); });
+    return () => { u1(); u2(); u3(); u4(); };
   }, [id]);
 
   return {
-    loading: !(loaded.t && (notFound || (loaded.teams && loaded.matches))),
+    loading: !(loaded.t && (notFound || (loaded.teams && loaded.matches && loaded.entries))),
     notFound,
     tournament,
     teams,
     matches,
+    entries,
     fromCache,
   };
+}
+
+/**
+ * The players on a tournament's teams, live by ID, so a rename shows without a
+ * reload. Public: works for guests. Loading only until the first answer; after
+ * that, a newly added ID shows as "Unknown player" for a moment at most.
+ */
+export function useTeamPlayers(teams: Team[]): { players: Map<string, Player>; loading: boolean } {
+  const key = [...new Set(teams.flatMap((t) => t.playerIds ?? []))].sort().join(",");
+  const [players, setPlayers] = useState<Map<string, Player>>(new Map());
+  const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!key) return;
+    const ids = key.split(",").slice(0, 30); // 10 seats × 2 players fit one "in" query
+    return onSnapshot(query(collection(db, "players"), where(documentId(), "in", ids)), (s) => {
+      setPlayers(new Map(s.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<Player, "id">) }])));
+      setLoaded(true);
+    }, (e) => {
+      console.error(e);
+      setLoaded(true);
+    });
+  }, [key]);
+  return { players, loading: key !== "" && !loaded };
 }
 
 export function useClubTournaments(clubId: string | undefined) {
@@ -115,6 +163,63 @@ export function useClubTournaments(clubId: string | undefined) {
     });
   }, [clubId]);
   return list;
+}
+
+/** The one player list every club shares, live, sorted by name. null while loading (or when `on` is false). */
+export function useAllPlayers(on = true): Player[] | null {
+  const [list, setList] = useState<Player[] | null>(null);
+  useEffect(() => {
+    if (!on) { setList(null); return; }
+    return onSnapshot(collection(db, "players"), (s) => {
+      const players = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Player, "id">) }));
+      setList(players.sort((a, b) => a.name.localeCompare(b.name)));
+    }, (e) => {
+      console.error(e);
+      setList([]);
+    });
+  }, [on]);
+  return list;
+}
+
+/** Live: ratings/state's stale nights ({ [tid]: date to replay from }). null while loading. */
+export function useRatingsState(): Record<string, string> | null {
+  const [stale, setStale] = useState<Record<string, string> | null>(null);
+  useEffect(() => onSnapshot(doc(db, "ratings", "state"), (s) => setStale((s.exists() && s.data().stale) || {}), (e) => {
+    console.error(e);
+    setStale({});
+  }), []);
+  return stale;
+}
+
+/**
+ * Live: a player's rating events, newest first, pageSize at a time. events is null while loading;
+ * more is null when every event is shown.
+ */
+/** A player's rated matches at one club, newest first, `pageSize` at a time. */
+export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
+  const [shown, setShown] = useState(pageSize);
+  const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean } | null>(null);
+  const id = `${clubId}|${playerId}`;
+  useEffect(() => { setShown(pageSize); }, [id, pageSize]);
+  useEffect(() => onSnapshot(
+    // One extra tells whether there are more.
+    query(collection(db, "players", playerId, "ratingEvents"), where("clubId", "==", clubId), orderBy("key", "desc"), limit(shown + 1)),
+    (s) => setState({ id, events: s.docs.slice(0, shown).map((d) => d.data() as StoredEvent), hasMore: s.docs.length > shown }),
+    (e) => { console.error(e); setState({ id, events: [], hasMore: false }); },
+  ), [id, playerId, clubId, shown]);
+  const mine = state?.id === id ? state : null;
+  return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null };
+}
+
+/** Every club's public name (clubNames), by name; null while loading. */
+export function useClubNames(): { id: string; name: string }[] | null {
+  const [names, setNames] = useState<{ id: string; name: string }[] | null>(null);
+  useEffect(() => onSnapshot(
+    collection(db, "clubNames"),
+    (s) => setNames(s.docs.map((d) => ({ id: d.id, name: String(d.data().name ?? "") })).sort((a, b) => a.name.localeCompare(b.name))),
+    (e) => { console.error(e); setNames([]); },
+  ), []);
+  return names;
 }
 
 export interface AdminRow { uid: string; role: string; email: string; displayName: string }
@@ -145,4 +250,105 @@ export function useOnline() {
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
   }, []);
   return online;
+}
+
+/* ---------------- Money (only for the owner and admins the owner allows) ---------------- */
+
+/** Live: true for the owner; for an admin, while their moneyAccess record exists. null while checking. */
+export function useMoneyAccess(m: Membership | null, uid: string | undefined): boolean | null {
+  const [allowed, setAllowed] = useState<{ key: string; yes: boolean } | null>(null);
+  // Clubs without Finances have no money at all (the rules refuse it too).
+  const clubId = m?.finances ? m.clubId : undefined, owner = m?.role === "owner";
+  const key = `${clubId}/${uid}`;
+  useEffect(() => {
+    if (!clubId || !uid || owner) return;
+    return onSnapshot(doc(db, "clubs", clubId, "moneyAccess", uid),
+      (d) => setAllowed({ key, yes: d.exists() }), () => setAllowed({ key, yes: false }));
+  }, [clubId, uid, owner, key]);
+  if (!clubId || !uid) return false;
+  if (owner) return true;
+  return allowed && allowed.key === key ? allowed.yes : null;
+}
+
+export const useCanSeeMoney = (m: Membership | null, uid: string | undefined): boolean => useMoneyAccess(m, uid) === true;
+
+/** The uids the owner has switched on. Readable only by people who can see money. */
+export function useMoneyAccessIds(clubId: string | undefined): Set<string> {
+  const [ids, setIds] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(collection(db, "clubs", clubId, "moneyAccess"), (s) => setIds(new Set(s.docs.map((d) => d.id))), () => setIds(new Set()));
+  }, [clubId]);
+  return ids;
+}
+
+/** Who can receive profit: the owner and the admins with money access. */
+export function useMoneyPeople(clubId: string | undefined): { to: string; name: string }[] {
+  const { admins } = useClubAdmins(clubId);
+  const access = useMoneyAccessIds(clubId);
+  return admins
+    .filter((a) => a.role === "owner" || access.has(a.uid))
+    .map((a) => ({ to: a.uid, name: a.displayName || a.email }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+
+/** Every recorded night, newest first. null while loading. */
+export function useMoneyNights(clubId: string | undefined): MoneyNight[] | null {
+  const [list, setList] = useState<MoneyNight[] | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(query(collection(db, "clubs", clubId, "money"), orderBy("date", "desc")), (s) => {
+      setList(s.docs.map((d) => {
+        const x = d.data();
+        return {
+          id: d.id, tournamentName: String(x.tournamentName ?? ""), date: String(x.date ?? ""),
+          fee: num(x.fee), paid: Array.isArray(x.paid) ? x.paid : [], courts: num(x.courts), snacks: num(x.snacks), other: num(x.other),
+          split: Array.isArray(x.split) ? (x.split as Split) : [],
+        };
+      }));
+    }, () => setList([]));
+  }, [clubId]);
+  return list;
+}
+
+/** Every night's list records in a club (Paid ticks for the money pages), live. null while loading. */
+export function useClubEntries(clubId: string | undefined): Entry[] | null {
+  const [list, setList] = useState<Entry[] | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(query(collectionGroup(db, "entries"), where("clubId", "==", clubId)), (s) => {
+      setList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
+    }, (e) => { console.error(e); setList([]); });
+  }, [clubId]);
+  return list;
+}
+
+/** The weekday profit rules; { rules: {} } when none are set yet. null while loading. */
+export function useMoneyRules(clubId: string | undefined): MoneyRules | null {
+  const [rules, setRules] = useState<MoneyRules | null>(null);
+  useEffect(() => {
+    if (!clubId) return;
+    return onSnapshot(doc(db, "clubs", clubId, "moneySettings", "rules"),
+      (d) => setRules({ rules: (d.data()?.rules as MoneyRules["rules"]) ?? {} }),
+      () => setRules({ rules: {} }));
+  }, [clubId]);
+  return rules;
+}
+
+/** Each listed tournament's teams, read once (the Finances page's owed list doesn't need them live). */
+export function useTeamsOnce(ids: string[]): Record<string, Team[]> {
+  const [byId, setById] = useState<Record<string, Team[]>>({});
+  const asked = useRef(new Set<string>());
+  const key = [...ids].sort().join(",");
+  useEffect(() => {
+    key.split(",").filter((id) => id && !asked.current.has(id)).forEach((id) => {
+      asked.current.add(id);
+      getDocs(collection(db, "tournaments", id, "teams"))
+        .then((snap) => setById((m) => ({ ...m, [id]: snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Team, "id">) })) })))
+        .catch(() => { asked.current.delete(id); });
+    });
+  }, [key]);
+  return byId;
 }

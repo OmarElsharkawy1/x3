@@ -8,8 +8,39 @@ service cloud.firestore {
     function isAdmin(clubId) {
       return signedIn() && exists(/databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid));
     }
+    // An admin of any club: the one on their own user record (users can name any club there,
+    // so the admin record is what counts). Ratings cross clubs: one night can include players
+    // from other clubs, and a recalculation replays every club's nights.
+    function isAnyAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && isAdmin(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get("clubId", "none"));
+    }
     function tournamentClub(tid) {
       return get(/databases/$(database)/documents/tournaments/$(tid)).data.clubId;
+    }
+    // One player list for every club. A name is unique across all clubs: its lock is playerNames/{nameKey}.
+    function nameLockedBy(key, playerId) {
+      return getAfter(/databases/$(database)/documents/playerNames/$(key)).data.playerId == playerId;
+    }
+    function playerAfter(playerId) {
+      return getAfter(/databases/$(database)/documents/players/$(playerId)).data;
+    }
+    // Any club's admins add and rename players: a rename names the club it's made in (editedInClub).
+    function canEditPlayer(p) {
+      return isAdmin(p.clubId) || isAdmin(p.get("editedInClub", "none"));
+    }
+    // English letters only, and the key is the name in lower case without spaces or punctuation
+    // (the same rule as nameKey() in src/lib/names.ts).
+    function validName(d) {
+      return d.name is string && d.name.size() >= 2 && d.name.size() <= 40
+        && d.name.matches("^[A-Za-z .'-]+$")
+        && d.nameKey == d.name.lower().replace("[^a-z0-9]", "") && d.nameKey.size() > 0;
+    }
+    // A nickname (shown in place of "Ahmed A."): none, or English letters and digits with at least
+    // one letter, up to 15 (nicknameFormatError() in src/lib/names.ts). Uniqueness is the app's check.
+    function validNickname(d) {
+      return !("nickname" in d) || (d.nickname is string && d.nickname.size() >= 1 && d.nickname.size() <= 15
+        && d.nickname.matches("^[A-Za-z0-9 .'-]+$") && d.nickname.matches(".*[A-Za-z].*"));
     }
 
     // Each person can read and write only their own user record.
@@ -45,6 +76,36 @@ service cloud.firestore {
           || get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid
         );
       }
+
+      // Finances are private to the owner and the admins the owner switches on
+      // (moneyAccess/{uid}). Nothing about money is stored on the public tournaments.
+      function isOwner() {
+        return isAdmin(clubId)
+          && get(/databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid)).data.role == "owner";
+      }
+      // Only clubs with Finances switched on (set by hand: SH-Court) have money at all.
+      function hasFinances() {
+        return get(/databases/$(database)/documents/clubs/$(clubId)).data.get("finances", false) == true;
+      }
+      function canSeeMoney() {
+        return hasFinances() && (isOwner() || (isAdmin(clubId)
+          && exists(/databases/$(database)/documents/clubs/$(clubId)/moneyAccess/$(request.auth.uid))));
+      }
+      match /moneyAccess/{uid} {
+        allow read: if canSeeMoney() || (signedIn() && uid == request.auth.uid);
+        allow create: if isOwner() && exists(/databases/$(database)/documents/clubs/$(clubId)/admins/$(uid));
+        // The owner switches it off; removing an admin deletes it in the same batch.
+        allow delete: if isOwner() || (signedIn() && uid == request.auth.uid);
+      }
+      match /money/{tid} {
+        allow read, write: if canSeeMoney();
+      }
+      match /moneySettings/{docId} {
+        allow read, write: if canSeeMoney();
+      }
+
+      // Name locks: one per player name in this club. Creating an existing lock
+      // counts as an update, which nobody may do, so a name can't be taken twice.
     }
 
     // Pending admin invites, keyed by lower-case email.
@@ -60,14 +121,96 @@ service cloud.firestore {
       allow delete: if signedIn() && (myEmail() == email || isAdmin(resource.data.clubId));
     }
 
+    // One global player list (the roadmap's shape). Public: rankings are shared by link.
+    // The name locks. Signed-in people check a name before adding; guests can't list them.
+    match /playerNames/{nameKey} {
+      allow read: if signedIn();
+      // Written with its player in the same batch.
+      allow create: if signedIn() && playerAfter(request.resource.data.playerId).nameKey == nameKey
+        && canEditPlayer(playerAfter(request.resource.data.playerId));
+      // Freed only by deleting its player (the club that added it) or renaming it, in the same batch.
+      allow delete: if signedIn() && (
+        (!existsAfter(/databases/$(database)/documents/players/$(resource.data.playerId))
+          && isAdmin(get(/databases/$(database)/documents/players/$(resource.data.playerId)).data.clubId))
+        || (existsAfter(/databases/$(database)/documents/players/$(resource.data.playerId))
+          && playerAfter(resource.data.playerId).nameKey != nameKey
+          && canEditPlayer(playerAfter(resource.data.playerId))));
+    }
+
+    // One list for every club. clubId is the club that added the player; only its admins delete them.
+    // Ratings are per club: ratings.{clubId} = {rating, ratedMatches}; ratedMatches is the total.
+    match /players/{playerId} {
+      allow read: if true;
+      // A new player has no club numbers yet. An app that hasn't updated still sends rating: 1000.
+      allow create: if isAdmin(request.resource.data.clubId) && validName(request.resource.data)
+        && request.resource.data.get("rating", 1000) == 1000 && !("ratings" in request.resource.data)
+        && request.resource.data.ratedMatches == 0
+        && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid
+        && nameLockedBy(request.resource.data.nameKey, playerId);
+      // Ratings: any club's admin, and only the club numbers and the total. There is no overall
+      // rating any more, so an app that hasn't updated has its Finalize refused as a whole.
+      // A rename or a nickname: an admin of the club that added the player, or of the club the
+      // edit names, changing only the name and the nickname.
+      allow update: if (isAnyAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ratings", "ratedMatches"])
+          && request.resource.data.ratings is map
+          && request.resource.data.ratedMatches is int && request.resource.data.ratedMatches >= 0)
+        || canEditPlayer(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "nameKey", "editedInClub", "nickname"])
+        && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
+        && validNickname(request.resource.data)
+        && (request.resource.data.nameKey == resource.data.nameKey
+            || nameLockedBy(request.resource.data.nameKey, playerId));
+      allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0;
+
+      // One per player per rated match (src/lib/rating.ts). Public, like the rankings.
+      match /ratingEvents/{eventId} {
+        allow read: if true;
+        allow write: if isAnyAdmin();
+      }
+    }
+    // A recalculation reads every event from a date on.
+    match /{path=**}/ratingEvents/{eventId} {
+      allow read: if true;
+    }
+    // A club's name for its public ranking (clubs/{clubId} is only for its admins).
+    match /clubNames/{clubId} {
+      allow read: if true;
+      allow create, update: if signedIn()
+        && get(/databases/$(database)/documents/clubs/$(clubId)).data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(["name"])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0;
+    }
+    // ratings/state: which finalized nights changed since their ratings were worked out.
+    match /ratings/{docId} {
+      allow read: if true;
+      allow write: if docId == "state" && isAnyAdmin();
+    }
+
+    // "Which teams is this player on?" (Players page, before deleting). Teams are public anyway.
+    match /{path=**}/teams/{teamId} {
+      allow read: if true;
+    }
+    match /{path=**}/entries/{playerId} {
+      allow read: if true;
+    }
+
+    // 8 or 10 teams (two groups of 4 or 5), or the 12-team cup (format "cup12", four groups of 3).
+    function validFormat(d) {
+      return (d.get("format", "") == "" && d.teamsPerGroup in [4, 5])
+          || (d.get("format", "") == "cup12" && d.teamsPerGroup == 3);
+    }
+
     match /tournaments/{tid} {
       allow read: if true; // anyone with the link
-      allow create: if isAdmin(request.resource.data.clubId)
-                    && request.resource.data.teamsPerGroup in [4, 5];
+      allow create: if isAdmin(request.resource.data.clubId) && validFormat(request.resource.data);
+      // A night keeps its format: 8 and 10 can swap, a cup stays a cup.
       allow update: if isAdmin(resource.data.clubId)
                     && request.resource.data.clubId == resource.data.clubId
-                    && request.resource.data.teamsPerGroup in [4, 5];
-      allow delete: if isAdmin(resource.data.clubId);
+                    && validFormat(request.resource.data)
+                    && request.resource.data.get("format", "") == resource.data.get("format", "");
+      // A finalized night counts for the ratings: undo finalize before deleting it.
+      allow delete: if isAdmin(resource.data.clubId) && !("finalizedAt" in resource.data);
 
       match /teams/{teamId} {
         allow read: if true;
@@ -76,6 +219,24 @@ service cloud.firestore {
       match /matches/{matchId} {
         allow read: if true;
         allow write: if isAdmin(tournamentClub(tid)) || isAdmin(getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId);
+      }
+      // The night's players: one record per player with a public Paid tick. A deleted night's list stays, frozen.
+      function nightAdmin() {
+        return isAdmin(tournamentClub(tid)) || isAdmin(getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId);
+      }
+      match /entries/{playerId} {
+        allow read: if true;
+        allow create: if nightAdmin()
+                      && exists(/databases/$(database)/documents/players/$(playerId))
+                      && request.resource.data.keys().hasOnly(["paid", "clubId", "tid", "addedBy", "addedAt"])
+                      && request.resource.data.paid is bool
+                      && request.resource.data.clubId == getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId
+                      && request.resource.data.tid == tid
+                      && request.resource.data.addedBy == request.auth.uid;
+        allow update: if nightAdmin()
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["paid", "updatedBy", "updatedAt"])
+                      && request.resource.data.paid is bool;
+        allow delete: if nightAdmin();
       }
     }
   }

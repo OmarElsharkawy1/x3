@@ -1,11 +1,13 @@
+import { CUP_GROUPS, CUP_QF, cupBracket, cupEndTime } from "./cup";
 import { endTime, ROUNDS, slotTime } from "./schedule";
 import { bracket } from "./standings";
-import type { Match, Team, Tournament } from "./types";
+import { labelFor, type TeamLabel } from "./teamPlayers";
+import type { GroupId, Match, Team, Tournament } from "./types";
 
 // Fixed print palette (brand colors), independent of the app theme.
 const C = {
   bg: "#F5F5F2", card: "#FFFFFF", line: "#E2E0D8", fg: "#0B1426", muted: "#5E6675",
-  navy: "#0B1426", gold: "#D4AF5A", A: "#2F6FB5", B: "#7A4FB5", band: "#EEEDE6",
+  navy: "#0B1426", gold: "#D4AF5A", A: "#2F6FB5", B: "#7A4FB5", C: "#0E8A7D", D: "#B45F24", band: "#EEEDE6",
 };
 const DISP = 'Montserrat, "Arial Narrow", Arial, sans-serif';
 const BODY = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -22,6 +24,21 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxW: number, size: nu
   return t + "…";
 }
 
+/** A club's venue shield (public/brand), drawn next to the X3 Padel mark on that club's nights only. */
+const VENUES: Record<string, { logo: string; name: string }> = {
+  shkgdbs7k3kKYWL8k2Ak: { logo: "/brand/sh-courts.png", name: "SH COURTS" }, // SH-Padel
+};
+
+/** Resolves to null when the image can't load, so the schedule still draws without it. */
+function loadImage(src: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
 function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
@@ -32,7 +49,9 @@ function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
   ctx.closePath();
 }
 
-export async function renderScheduleImage(t: Tournament, teams: Team[], matches: Match[]): Promise<Blob> {
+export async function renderScheduleImage(t: Tournament, teams: Team[], matches: Match[], labels: Record<string, TeamLabel>): Promise<Blob> {
+  const venue = VENUES[t.clubId];
+  const logo = venue ? loadImage(venue.logo) : Promise.resolve(null);
   try {
     await Promise.all([
       document.fonts.load(`800 64px Montserrat`),
@@ -43,7 +62,11 @@ export async function renderScheduleImage(t: Tournament, teams: Team[], matches:
   } catch { /* fall back to system fonts */ }
 
   const n = t.teamsPerGroup;
-  const name = (id: string | null) => (id ? teams.find((x) => x.id === id)?.name || `Group ${id[0]} · Team ${id.slice(1)}` : "");
+  const name = (id: string | null) => labelFor(labels, id)?.short ?? "";
+  // The 12-team cup has 4 groups, one per court, and quarter-finals; 8/10-team nights have 2 groups on 2 courts each.
+  const cup = t.format === "cup12";
+  const groups: GroupId[] = cup ? CUP_GROUPS : ["A", "B"];
+  const courtsOf = (g: GroupId) => (cup ? `COURT ${groups.indexOf(g) + 1}` : g === "A" ? "COURTS 1–2" : "COURTS 3–4");
   const W = 1080, P = 56;
   const c = document.createElement("canvas");
   c.width = W; c.height = 4000;
@@ -59,32 +82,53 @@ export async function renderScheduleImage(t: Tournament, teams: Team[], matches:
   ctx.beginPath(); ctx.arc(P + markW / 2, y + 62, markW * 0.62, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke();
   ctx.fillStyle = C.gold; ctx.font = `700 22px ${DISP}`;
   ctx.fillText("P A D E L", P + x3w + 6, y + 54);
-  ctx.fillStyle = "#fff"; ctx.textAlign = "right";
-  ctx.font = `700 34px ${DISP}`; ctx.fillText(fit(ctx, t.name, 560, 34, "700", DISP), W - P, y + 30);
-  ctx.font = `500 20px ${BODY}`; ctx.fillStyle = "rgba(255,255,255,.75)";
+  const markEnd = P + x3w + 6 + ctx.measureText("P A D E L").width;
+  let infoLeft = markEnd + 32;
+  // The club's venue, if it has one: a thin gold divider, then its shield with the venue's name under it.
+  if (venue) {
+    const divX = markEnd + 28;
+    ctx.fillStyle = "rgba(212,175,90,.45)"; ctx.fillRect(divX, 40, 2, 110);
+    const shield = await logo;
+    ctx.font = `800 18px ${DISP}`;
+    const venueW = ctx.measureText(venue.name).width;
+    const shieldH = 96, shieldW = shield ? (shieldH * shield.width) / shield.height : 0;
+    const blockX = divX + 28, blockW = Math.max(venueW, shieldW), mid = blockX + blockW / 2;
+    if (shield) ctx.drawImage(shield, mid - shieldW / 2, 24, shieldW, shieldH);
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center";
+    ctx.fillText(venue.name, mid, shield ? 150 : 102);
+    infoLeft = blockX + blockW + 32;
+  }
+  // The tournament's details, right-aligned in the space the branding leaves.
+  ctx.fillStyle = "#fff";
+  const infoW = W - P - infoLeft;
+  ctx.textAlign = "right";
+  ctx.fillText(fit(ctx, t.name, infoW, 34, "700", DISP), W - P, y + 30);
+  ctx.fillStyle = "rgba(255,255,255,.75)";
   const dateStr = new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-  ctx.fillText(`${dateStr} · ${slotTime(t.startTime, t.matchMinutes, 0)} – ${endTime(t)}`, W - P, y + 62);
-  ctx.fillText(`${n * 2} teams · 2 groups of ${n} · 4 courts · ${t.matchMinutes}-min matches`, W - P, y + 92);
+  ctx.fillText(fit(ctx, `${dateStr} · ${slotTime(t.startTime, t.matchMinutes, 0)} – ${cup ? cupEndTime(t) : endTime(t)}`, infoW, 20, "500", BODY), W - P, y + 62);
+  ctx.fillText(fit(ctx, `${cup ? "12 teams · 4 groups of 3" : `${n * 2} teams · 2 groups of ${n}`} · 4 courts · ${t.matchMinutes}-min matches`, infoW, 20, "500", BODY), W - P, y + 92);
   ctx.textAlign = "left";
   y = 190 + 40;
 
   // Groups
   const gw = (W - 2 * P - 24) / 2, gh = 64 + n * 40;
-  (["A", "B"] as const).forEach((g, k) => {
-    const x = P + k * (gw + 24);
+  const top = y;
+  groups.forEach((g, k) => {
+    const x = P + (k % 2) * (gw + 24);
+    y = top + Math.floor(k / 2) * (gh + 24);
     ctx.fillStyle = C.card; rrect(ctx, x, y, gw, gh, 16); ctx.fill();
     ctx.strokeStyle = C.line; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = C[g]; rrect(ctx, x, y, gw, 48, 16); ctx.fill(); ctx.fillRect(x, y + 30, gw, 18);
     ctx.fillStyle = "#fff"; ctx.font = `700 24px ${DISP}`; ctx.fillText(`GROUP ${g}`, x + 20, y + 33);
     ctx.font = `600 13px ${BODY}`; ctx.textAlign = "right";
-    ctx.fillText(g === "A" ? "COURTS 1–2" : "COURTS 3–4", x + gw - 20, y + 30); ctx.textAlign = "left";
+    ctx.fillText(courtsOf(g), x + gw - 20, y + 30); ctx.textAlign = "left";
     for (let i = 1; i <= n; i++) {
       const ty = y + 48 + 34 + (i - 1) * 40;
       ctx.fillStyle = C.muted; ctx.font = `700 20px ${DISP}`; ctx.fillText(`${g}${i}`, x + 20, ty);
       ctx.fillStyle = C.fg; ctx.fillText(fit(ctx, name(`${g}${i}`), gw - 84, 22, "500", BODY), x + 64, ty);
     }
   });
-  y += gh + 44;
+  y = top + Math.ceil(groups.length / 2) * (gh + 24) - 24 + 44;
 
   // Grid
   ctx.fillStyle = C.fg; ctx.font = `800 30px ${DISP}`; ctx.fillText("MATCH SCHEDULE", P, y); y += 20;
@@ -102,7 +146,9 @@ export async function renderScheduleImage(t: Tournament, teams: Team[], matches:
     ctx.fillStyle = shade ? C.band : C.card; rrect(ctx, P, y, W - 2 * P, h + extra, 10); ctx.fill();
     shade = !shade;
     ctx.fillStyle = C.fg; ctx.font = `800 26px ${DISP}`; ctx.fillText(time, P + 16, y + 42);
-    ctx.fillStyle = C.muted; ctx.font = `600 12px ${BODY}`; ctx.fillText(label.toUpperCase(), P + 16, y + 64);
+    ctx.fillStyle = C.muted; ctx.font = `600 12px ${BODY}`;
+    if (ctx.measureText(label.toUpperCase()).width > tw - 24) ctx.font = `600 10px ${BODY}`; // "QUARTER-FINALS" fits the time column
+    ctx.fillText(label.toUpperCase(), P + 16, y + 64);
     cells.forEach((cell, k) => {
       if (!cell) return;
       const x = cols[k] + 12, mw = cw - 24;
@@ -120,23 +166,41 @@ export async function renderScheduleImage(t: Tournament, teams: Team[], matches:
       const m = matches.find((m) => m.stage === "group" && m.round === r && m.court === ct);
       return m ? { a: name(m.team1), b: name(m.team2), color: C[m.group!] } : null;
     });
-    const rest = rd.rest == null ? null : `Resting: ${name(`A${rd.rest + 1}`)} (A) · ${name(`B${rd.rest + 1}`)} (B)`;
+    const rest = rd.rest == null ? null : `Resting: ${groups.map((g) => `${name(`${g}${rd.rest! + 1}`)} (${g})`).join(" · ")}`;
     row(slotTime(t.startTime, t.matchMinutes, r, false), `Round ${r + 1}`, cells, rest);
   });
 
-  const b = bracket(teams, matches, n);
+  // Knockout rows: each maps a court to its two sides (names once known, else the placeholder).
   const R = ROUNDS[n].length;
-  const ko = (court: number, a: string, bb: string): Cell[] => [1, 2, 3, 4].map((ct) => (ct === court ? { a, b: bb, color: C.gold } : null));
-  const semis: Cell[] = [1, 2, 3, 4].map((ct) =>
-    ct === t.knockoutCourts.sf1 ? { a: name(b.sf1[0]) || "1st Group A", b: name(b.sf1[1]) || "2nd Group B", color: C.gold }
-    : ct === t.knockoutCourts.sf2 ? { a: name(b.sf2[0]) || "1st Group B", b: name(b.sf2[1]) || "2nd Group A", color: C.gold }
-    : null);
-  row(slotTime(t.startTime, t.matchMinutes, R, false), "Semi-finals", semis, null);
-  row(slotTime(t.startTime, t.matchMinutes, R + 1, false), "Final", ko(t.knockoutCourts.final, name(b.final[0]) || "Winner SF1", name(b.final[1]) || "Winner SF2"), null);
+  const by = (id: string) => matches.find((m) => m.id === id);
+  let koRows: { label: string; cells: Record<number, [string, string]> }[];
+  if (cup) {
+    const cb = cupBracket(teams, matches);
+    koRows = [
+      { label: "Quarter-finals", cells: Object.fromEntries(CUP_QF.map((q, i) =>
+        [q.court, [name(cb.qf[i][0]) || by(q.id)?.placeholder1 || "", name(cb.qf[i][1]) || by(q.id)?.placeholder2 || ""]])) },
+      { label: "Semi-finals", cells: {
+        [t.knockoutCourts.sf1]: [name(cb.sf1[0]) || "Winner QF1", name(cb.sf1[1]) || "Winner QF2"],
+        [t.knockoutCourts.sf2]: [name(cb.sf2[0]) || "Winner QF3", name(cb.sf2[1]) || "Winner QF4"] } },
+      { label: "Final", cells: { [t.knockoutCourts.final]: [name(cb.final[0]) || "Winner SF1", name(cb.final[1]) || "Winner SF2"] } },
+    ];
+  } else {
+    const b = bracket(teams, matches, n);
+    koRows = [
+      { label: "Semi-finals", cells: {
+        [t.knockoutCourts.sf1]: [name(b.sf1[0]) || "1st Group A", name(b.sf1[1]) || "2nd Group B"],
+        [t.knockoutCourts.sf2]: [name(b.sf2[0]) || "1st Group B", name(b.sf2[1]) || "2nd Group A"] } },
+      { label: "Final", cells: { [t.knockoutCourts.final]: [name(b.final[0]) || "Winner SF1", name(b.final[1]) || "Winner SF2"] } },
+    ];
+  }
+  koRows.forEach((k, i) => row(slotTime(t.startTime, t.matchMinutes, R + i, false), k.label,
+    [1, 2, 3, 4].map((ct) => (k.cells[ct] ? { a: k.cells[ct][0], b: k.cells[ct][1], color: C.gold } : null)), null));
 
   y += 12;
   ctx.fillStyle = C.muted; ctx.font = `500 16px ${BODY}`;
-  ctx.fillText("Top 2 in each group go to the semis. Win 3 pts, draw 1. Ties: game difference, games won, head-to-head.", P, y + 10);
+  ctx.fillText(cup
+    ? "First to 6 games. Top 2 in each group go to the quarter-finals. Win 3 pts. Ties: game difference, games won, head-to-head."
+    : "Top 2 in each group go to the semis. Win 3 pts, draw 1. Ties: game difference, games won, head-to-head.", P, y + 10);
   y += 10 + P;
 
   const out = document.createElement("canvas");
