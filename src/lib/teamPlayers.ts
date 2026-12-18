@@ -1,5 +1,5 @@
 // Teams made of players: the editing state for the seats, and how a team is shown.
-import { shortName } from "./names";
+import { displayShort, nameKey } from "./names";
 import type { Player, Team, TeamsPerGroup } from "./types";
 
 /** Editing state: seat ("A1") → its two player boxes. */
@@ -46,19 +46,20 @@ const fallback = (id: string): TeamLabel => {
 };
 
 export function teamLabels(teams: Team[], players: Map<string, Player>): Record<string, TeamLabel> {
-  // Short forms shared by two different players in this tournament fall back to full names.
+  // What would show (a nickname, else the short form) shared by two different players in this tournament falls back
+  // to full names.
   const holders = new Map<string, Set<string>>();
   teams.forEach((t) =>
     (t.playerIds ?? []).forEach((id) => {
       const p = players.get(id);
       if (!p) return;
-      const s = shortName(p.name);
+      const s = nameKey(displayShort(p));
       holders.set(s, (holders.get(s) ?? new Set()).add(id));
     }),
   );
   const shortOf = (p: Player) => {
-    const s = shortName(p.name);
-    return (holders.get(s)?.size ?? 0) > 1 ? p.name : s;
+    const s = displayShort(p);
+    return (holders.get(nameKey(s))?.size ?? 0) > 1 ? p.name : s;
   };
 
   return Object.fromEntries(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkName, enterPick, nameKey, nightPickerOptions, pickerOptions, shortName, tidyName } from "./names";
+import { checkName, checkNickname, displayShort, enterPick, nameKey, nicknameFormatError, nightPickerOptions, pickerOptions, shortName, tidyName } from "./names";
 import type { Player } from "./types";
 
 const P = (name: string, id = nameKey(name)): Player =>
@@ -108,5 +108,29 @@ describe("night picker options", () => {
     // "Ali Hassan" is on tonight's list, but "Mohamed Ahmed Hassan" from the shared list matches too.
     expect(enterPick(nightPickerOptions(night, club, "hassan"), new Map())).toBeNull();
     expect(enterPick(nightPickerOptions(night, club, "ali"), new Map())).toBe(nameKey("Ali Hassan"));
+  });
+});
+
+describe("nicknames", () => {
+  it("format", () => {
+    expect(nicknameFormatError("")).toBeNull();
+    expect(nicknameFormatError("  awad ")).toBeNull();
+    expect(nicknameFormatError("Ahmed 2")).toBeNull();
+    expect(nicknameFormatError("22")).toBe("Use English letters and numbers only.");
+    expect(nicknameFormatError("Awad!")).toBe("Use English letters and numbers only.");
+    expect(nicknameFormatError("Abcdefghijklmnop")).toBe("Keep it to 15 characters.");
+  });
+  it("unique against nicknames, short forms and names", () => {
+    const list = [P("Ahmed Aly", "a1"), { ...P("Ahmed Awad", "a2"), nickname: "Awad" }, P("Omar Elsharkawy", "o1")];
+    expect(checkNickname("awad", list, "a1")).toBe("Ahmed Awad already has that nickname.");
+    expect(checkNickname("Awad", list, "a2")).toBeNull();
+    expect(checkNickname("Ahmed A", list, "a2")).toBe("“Ahmed A.” is Ahmed Aly's short name. Pick another nickname.");
+    expect(checkNickname("Omar Elsharkawy", list, "a1")).toBe("That's Omar Elsharkawy's name. Pick another nickname.");
+    expect(checkNickname("Aly", list, "a1")).toBeNull();
+    expect(checkNickname("", list, "a1")).toBeNull();
+  });
+  it("displayShort", () => {
+    expect(displayShort(P("Ahmed Awad"))).toBe("Ahmed A.");
+    expect(displayShort({ ...P("Ahmed Awad"), nickname: "Awad" })).toBe("Awad");
   });
 });

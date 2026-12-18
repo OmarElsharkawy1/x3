@@ -40,6 +40,7 @@ export interface Player {
   nameKey: string; // "omarelsharkawy"
   clubId: string; // the club that added the player (only its admins delete them)
   editedInClub?: string; // the club the last rename was made in
+  nickname?: string; // shown in place of the short form ("Awad" for Ahmed Awad); missing = none
   /** Numbers per club: each club starts everyone at 1000 and counts only its own nights. */
   ratings?: Record<string, { rating: number; ratedMatches: number }>;
   ratedMatches: number; // total across clubs (a player with any rated match can't be deleted)

@@ -37,6 +37,37 @@ export function shortName(name: string): string {
   return initial ? `${words[0]} ${initial}.` : words[0];
 }
 
+/** Nicknames: English letters and digits (with spaces and . ' -), at least one letter, up to 15. Empty = none. */
+export function nicknameFormatError(raw: string): string | null {
+  const nick = tidyName(raw);
+  if (!nick) return null;
+  if (!/^[A-Za-z0-9 .'-]+$/.test(nick) || !/[A-Za-z]/.test(nick)) return "Use English letters and numbers only.";
+  if (nick.length > 15) return "Keep it to 15 characters.";
+  return null;
+}
+
+/**
+ * An error for the person typing, or null when the nickname can be saved. The shared list is the check: a nickname
+ * may not read as another player's nickname, short form or name.
+ */
+export function checkNickname(raw: string, players: Player[], selfId: string): string | null {
+  const format = nicknameFormatError(raw);
+  if (format) return format;
+  const k = nameKey(tidyName(raw));
+  if (!k) return null;
+  for (const p of players) {
+    if (p.id === selfId) continue;
+    if (p.nickname && nameKey(p.nickname) === k) return `${p.name} already has that nickname.`;
+    const s = shortName(p.name);
+    if (nameKey(s) === k) return `“${s}” is ${p.name}'s short name. Pick another nickname.`;
+    if (p.nameKey === k) return `That's ${p.name}'s name. Pick another nickname.`;
+  }
+  return null;
+}
+
+/** What the schedule shows for a player: their nickname, else "Ahmed A.". */
+export const displayShort = (p: Player): string => p.nickname || shortName(p.name);
+
 export interface PickerOptions {
   /** Ranked, at most 6. */
   matches: Player[];

@@ -34,6 +34,14 @@ describe("team labels", () => {
     expect(L.A1.short).toBe("Omar Elsharkawy & Ali H.");
     expect(L.B1).toEqual({ lines: ["Omar Elsayed"], short: "Omar Elsayed" });
   });
+  it("a nickname shows in place of the short form; match cards keep full names", () => {
+    const ps = new Map([...players, ["p5", { ...P("Ahmed Awad", "p5"), nickname: "Awad" }]]);
+    expect(teamLabels([team("A1", { playerIds: ["p5", "p2"] })], ps).A1).toEqual({ lines: ["Ahmed Awad", "Ali Hassan"], short: "Awad & Ali H." });
+  });
+  it("a nickname that matches another player's short form on the same night: both show full names", () => {
+    const ps = new Map([...players, ["p5", { ...P("Ahmed Awad", "p5"), nickname: "Ali H" }]]);
+    expect(teamLabels([team("A1", { playerIds: ["p5", "p2"] })], ps).A1.short).toBe("Ahmed Awad & Ali Hassan");
+  });
   it("players win over an old typed name; old names and empty seats look as today", () => {
     const L = teamLabels([team("A1", { name: "Omar & Ali", playerIds: ["p2"] }), team("A2", { name: "Omar & Ali" }), team("A3")], players);
     expect(L.A1.short).toBe("Ali H.");
