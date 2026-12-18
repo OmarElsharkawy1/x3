@@ -41,6 +41,8 @@ players/{playerId}                  read: anyone · one list shared by every clu
   ratedMatches                      the total across clubs, only so a player with rated matches can't be deleted
   uid (null until accounts exist), createdBy, createdAt
   editedInClub                      the club an admin last renamed from
+  nickname (optional)               shown instead of the short form ("Awad" for Ahmed Awad); letters and digits with a letter,
+                                    up to 15; the app keeps it unlike any other player's nickname, short form or name
   · any club's admins add or rename; only the home club's admins delete (and only with 0 rated matches)
   · ratings and ratedMatches are written only by recalculate() (any club's admin may write those two fields);
     a new player has neither club numbers nor an overall rating (an old app's rating: 1000 is accepted and ignored)
