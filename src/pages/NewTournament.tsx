@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
-import { useNav } from "../nav";
+import { useNavigate } from "react-router-dom";
+import { GoHome, useNav } from "../nav";
 import { useSessionContext } from "../session";
 import { createTournament } from "../data/api";
 import { endTime } from "../lib/schedule";
@@ -31,7 +31,7 @@ export default function NewTournament() {
   const [err, setErr] = useState<string | null>(null);
 
   if (s.loading) return <div className="center muted">Loading…</div>;
-  if (!s.user || !s.membership) return <Navigate to="/" replace />;
+  if (!s.user || !s.membership) return <GoHome />;
 
   return (
     <form className="stack" onSubmit={async (e) => {

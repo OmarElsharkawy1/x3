@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link } from "react-router-dom";
+import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import {
   useAllPlayers, useClubEntries, useClubTournaments, useMoneyAccess, useMoneyNights, useMoneyPeople, useMoneyRules, useTeamsOnce,
@@ -20,7 +21,7 @@ export default function Finances() {
   const s = useSessionContext();
   const access = useMoneyAccess(s.membership, s.user?.uid);
   if (s.loading || (s.membership && access === null)) return <div className="center muted">Loading…</div>;
-  if (!s.user || !s.membership || !access) return <Navigate to="/" replace />;
+  if (!s.user || !s.membership || !access) return <GoHome />;
   return <FinancesPage clubId={s.membership.clubId} clubName={s.membership.clubName} />;
 }
 

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import { useClubAdmins, useMoneyAccessIds } from "../data/hooks";
 import { cancelInvite, grantMoney, inviteAdmin, removeAdmin, revokeMoney } from "../data/api";
@@ -17,7 +17,7 @@ export default function Admins() {
   const [moneyErr, setMoneyErr] = useState(false);
 
   if (s.loading) return <div className="center muted">Loading…</div>;
-  if (!s.user || !s.membership) return <Navigate to="/" replace />;
+  if (!s.user || !s.membership) return <GoHome />;
 
   const setMoney = (a: { uid: string; displayName: string; email: string }, on: boolean) => {
     setMoneyErr(false);

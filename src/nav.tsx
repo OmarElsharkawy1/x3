@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigate, type LinkProps } from "react-router-dom";
 import { backPlan, recordTrail, upPlan, type Plan } from "./lib/trail";
 
@@ -9,6 +9,8 @@ import { backPlan, recordTrail, upPlan, type Plan } from "./lib/trail";
 const KEY = "x3.trail";
 let memory: string[] = []; // when sessionStorage isn't available
 let pending: string | null = null; // after going back to the first entry, swap it for this
+let moving = false; // a go is under way: a second tap before it lands would go back twice and could leave the app
+let movingTimer: ReturnType<typeof setTimeout> | undefined;
 
 function readTrail(): string[] {
   try {
@@ -32,6 +34,8 @@ export function useTrail(): void {
   const location = useLocation();
   const navigate = useNavigate();
   useEffect(() => {
+    moving = false;
+    clearTimeout(movingTimer);
     const i = index();
     saveTrail(recordTrail(readTrail(), i, location.pathname));
     if (pending !== null) {
@@ -46,8 +50,10 @@ export function useNav(): { back: () => void; up: (target: string) => void } {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const run = useCallback((plan: Plan | null) => {
-    if (!plan) return;
+    if (!plan || moving) return;
     if ("replace" in plan) { navigate(plan.replace, { replace: true }); return; }
+    moving = true;
+    movingTimer = setTimeout(() => { moving = false; }, 1000); // in case the browser never moves
     pending = plan.then ?? null;
     navigate(plan.go);
   }, [navigate]);
@@ -68,6 +74,14 @@ export function UpLink({ to, onClick, ...rest }: Omit<LinkProps, "to"> & { to: s
       up(to);
     }} />
   );
+}
+
+/** A redirect Home (signed out, or no access): returns to the first screen, like the logo, instead of swapping in place. */
+export function GoHome() {
+  const { up } = useNav();
+  const done = useRef(false);
+  useEffect(() => { if (!done.current) { done.current = true; up("/"); } }, [up]);
+  return null;
 }
 
 /** The ‹ in the top bar, on every screen but Home. */

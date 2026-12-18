@@ -53,6 +53,10 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - **From fees minus courts** (a tick on a person's row, never the fund; spec `docs/superpowers/specs/2026-12-17-cut-from-fees-design.md`): that row gets its percentage of (fees collected − courts), rounded down and always paid (0 if the fees don't cover the courts), so snacks and other don't shrink it (Omar: "Always get the full 10%"). The unticked rows share what's left of the profit by their percentages, **a minus included**: the Money tab then says "Hagar Mohammed covers 80." At least one row stays unticked. Splits without a tick work as before. The live Saturday rule and the 12 Dec night have Omar's row ticked (Omar asked for 12 Dec too).
   - **Finances page** (`/finances`, button on Home): totals, fund balance, each person's total, every night (links to its Money tab; a deleted tournament keeps its money and says so), who still owes, and the weekday rules. Paid comes from each night's list where it has one (`useClubEntries`, one collection-group query), else from the money record.
 - **Account menu:** tapping the avatar opens a dropdown (it never signs out by itself). It shows name, club and role, and email; a **Club** section when you're in two or more clubs; an **Appearance** choice of System / Light / Dark, saved per device; the version (build time) with **Check for updates** / **Update now**; and **Sign out**. No profile-picture changes: uploads would need Storage, which needs the Blaze plan.
+- **Navigation** (spec `docs/superpowers/specs/2026-12-18-back-navigation-design.md`; Omar: users had to press Back too many times to leave the app, and the iPhone app has no Back): Back walks up the path from Home, never through every screen visited; from Home, one Back leaves the app.
+  - A **‹ Back** button at the top left on every screen but Home (`BackButton`): the previous screen, or, opened straight from a link, the parent in its place (a player → their club's ranking → the rankings picker → Home; anything else → Home). It never leaves the app.
+  - **Deeper** adds a screen (opening a tournament, a ranking, a player, a night's Money tab; Players or Admins from another screen: from Players opened inside a tournament, Back returns to it, Omar's choice). **Sideways** swaps it (Players ↔ Admins, club chips, the tournament tabs, creating a tournament replaces the form). **Up** (`UpLink`/`up()`: the logo, "← club rankings", Cancel, Go home, after a delete or a club switch) returns to that screen if it's on the path, else swaps; going Home always empties the path. Being sent Home when signed out or without access (`GoHome`) works the same. A second tap while Back is still moving is ignored, so a double tap can't leave the app.
+  - It reads React Router's number on each history entry (`history.state.idx`), so nothing may `replaceState(null, …)`: the tabs keep `history.state`. The path per tab (`x3.trail` in sessionStorage) survives a reload.
 
 ## Stack
 
@@ -62,7 +66,7 @@ React 19 + TypeScript + Vite 6, `vite-plugin-pwa`, Firebase JS SDK v11 (Auth wit
 
 ```bash
 npm install
-npm test            # vitest: schedule/standings/bracket, cup, names, team labels, night's list, money, clubs, ratings (src/lib/*.test.ts)
+npm test            # vitest: schedule/standings/bracket, cup, names, team labels, night's list, money, clubs, ratings, back navigation (src/lib/*.test.ts)
 npm run test:rules  # firestore.rules against the Firestore emulator (needs Java; offline demo project)
 npm run dev         # needs .env.local (see .env.example)
 npm run build       # tsc -b && vite build
@@ -87,6 +91,7 @@ src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ 
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
                          clubStanding(), clubRanking(), mainClub()
 src/lib/shareLink.ts     shareLink(): the share sheet, or copy the link
+src/lib/trail.ts         back navigation decisions: parentOf(), recordTrail(), backPlan(), upPlan()
 src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, listPayers/paidKeys (Paid from the list), totals, shares (rounding, losses), summarize, defaultFee
 src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches, money,
                          the night's list: addEntry, addEntriesTo, setEntryPaid, removeEntry, addPlayerToNight,
@@ -100,6 +105,7 @@ src/components/tournament/  shared by both tournament pages: Frame (header, tabs
                          GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
 src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
+src/nav.tsx              back navigation: useTrail() (mounted in App), useNav() {back, up}, UpLink, GoHome, BackButton
 src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
 firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds array-contains (collection group, for deletePlayer);

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import { membershipFor, useAllPlayers, useOnline } from "../data/hooks";
 import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
@@ -32,7 +32,7 @@ export default function Players() {
   const [rowMsg, setRowMsg] = useState<{ id: string; text: string } | null>(null);
 
   if (s.loading) return <div className="center muted">Loading…</div>;
-  if (!s.user || !s.membership) return <Navigate to="/" replace />;
+  if (!s.user || !s.membership) return <GoHome />;
   const clubId = s.membership.clubId;
   const list = players ?? [];
   const nameOf = (id: string, fallback: string) => list.find((p) => p.id === id)?.name ?? fallback;
