@@ -3,7 +3,7 @@ import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import { membershipFor, useAllPlayers, useOnline } from "../data/hooks";
 import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
-import { checkName, nameKey, pickerOptions, tidyName } from "../lib/names";
+import { checkName, checkNickname, nameKey, pickerOptions, shortName, tidyName } from "../lib/names";
 import { clubStanding } from "../lib/rating";
 import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
@@ -17,7 +17,7 @@ const TrashIcon = () => (
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** The one player list every club shares (admins only): add, rename, and delete players your clubs added. */
+/** The one player list every club shares (admins only): add, rename or give a nickname, and delete players your clubs added. */
 export default function Players() {
   const s = useSessionContext();
   const players = useAllPlayers();
@@ -26,7 +26,7 @@ export default function Players() {
   const [adding, setAdding] = useState(false);
   const [addMsg, setAddMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [q, setQ] = useState("");
-  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null);
+  const [renaming, setRenaming] = useState<{ id: string; text: string; nick: string } | null>(null); // the Name & nickname form
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null); // the row whose Rename and Delete are showing
   const [rowMsg, setRowMsg] = useState<{ id: string; text: string } | null>(null);
@@ -66,14 +66,14 @@ export default function Players() {
 
   const saveRename = async (p: Player) => {
     if (!renaming) return;
-    const problem = checkName(renaming.text);
+    const problem = checkName(renaming.text) ?? checkNickname(renaming.nick, list, p.id);
     if (problem) { setRowMsg({ id: p.id, text: problem }); return; }
     try {
-      await renamePlayer(p, renaming.text, clubId);
+      await renamePlayer(p, renaming.text, clubId, renaming.nick);
       setRenaming(null); setRowMsg(null); setOpenId(null);
     } catch (e) {
       if (e instanceof NameTakenError) setRowMsg({ id: p.id, text: `${nameOf(e.playerId, tidyName(renaming.text))} already has that name.` });
-      else { console.error(e); setRowMsg({ id: p.id, text: e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't rename. Check your connection and try again." }); }
+      else { console.error(e); setRowMsg({ id: p.id, text: e instanceof ServerTimeoutError ? "Couldn't reach the server. Check your connection and try again." : "Couldn't save. Check your connection and try again." }); }
     }
   };
 
@@ -130,19 +130,28 @@ export default function Players() {
           {shown.map((p) => (
             <div key={p.id} className="prow">
               {renaming?.id === p.id ? (
-                <form className="row" onSubmit={(e) => { e.preventDefault(); saveRename(p); }}>
-                  <input type="text" aria-label={`New name for ${p.name}`} value={renaming.text} maxLength={60} autoFocus
-                    autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
-                    style={{ flex: "1 1 200px" }}
-                    onChange={(e) => { setRenaming({ id: p.id, text: e.target.value }); setRowMsg(null); }} />
-                  <button className="btn primary" type="submit">Save</button>
-                  <button className="btn" type="button" onClick={() => { setRenaming(null); setRowMsg(null); }}>Cancel</button>
+                <form className="stack" onSubmit={(e) => { e.preventDefault(); saveRename(p); }}>
+                  <label className="field"><span>Name</span>
+                    <input type="text" value={renaming.text} maxLength={60} autoFocus
+                      autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
+                      onChange={(e) => { setRenaming({ ...renaming, text: e.target.value }); setRowMsg(null); }} />
+                  </label>
+                  <label className="field"><span>Nickname (optional)</span>
+                    <input type="text" value={renaming.nick} maxLength={30}
+                      autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck={false}
+                      onChange={(e) => { setRenaming({ ...renaming, nick: e.target.value }); setRowMsg(null); }} />
+                  </label>
+                  <div className="muted small">Shows on the schedule in place of “{shortName(p.name)}”</div>
+                  <div className="row">
+                    <button className="btn primary" type="submit">Save</button>
+                    <button className="btn" type="button" onClick={() => { setRenaming(null); setRowMsg(null); }}>Cancel</button>
+                  </div>
                 </form>
               ) : (
                 <>
                   <div className="prow-head">
                     <div style={{ minWidth: 0 }}>
-                      <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>
+                      <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>{p.nickname && <span className="muted"> · {p.nickname}</span>}
                       <div className="muted small">{rated(p)}</div>
                     </div>
                     <button className="btn ghost icon" type="button" aria-label={`Edit ${p.name}`} aria-expanded={openId === p.id}
@@ -152,7 +161,7 @@ export default function Players() {
                   </div>
                   {openId === p.id && (
                     <div className="row">
-                      <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name }); setConfirmDel(null); setRowMsg(null); }}>Rename</button>
+                      <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name, nick: p.nickname ?? "" }); setConfirmDel(null); setRowMsg(null); }}>Name &amp; nickname</button>
                       {p.ratedMatches === 0 && membershipFor(s, p.clubId) && (confirmDel !== p.id
                         ? <button className="btn danger icon" type="button" aria-label={`Delete ${p.name}`} onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>
                             <TrashIcon />
