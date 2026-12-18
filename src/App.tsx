@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Link, Route, Routes } from "react-router-dom";
+import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useOnline, useSession } from "./data/hooks";
 import { SessionContext } from "./session";
@@ -15,10 +15,14 @@ import PlayerHistory, { OldPlayerLink } from "./pages/PlayerHistory";
 import InstallHint from "./components/InstallHint";
 import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
 import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
+import { BackButton, UpLink, useTrail } from "./nav";
 
 export default function App() {
   const session = useSession();
   const online = useOnline();
+  useTrail();
+  const { pathname } = useLocation();
+  const sideways = pathname === "/players" || pathname === "/admins"; // Players ↔ Admins swap the screen
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
     onRegisteredSW(_url, r) { registration.current = r; },
@@ -37,16 +41,17 @@ export default function App() {
   return (
     <SessionContext.Provider value={session}>
       <header className="appbar">
-        <Link to="/" className="brand" aria-label="X3 Padel home">
+        <BackButton />
+        <UpLink to="/" className="brand" aria-label="X3 Padel home">
           <span className="x3">X3</span>
           <span className="padel">PADEL</span>
-        </Link>
+        </UpLink>
         <span className="spacer" />
         {session.user && (
           <>
             {session.membership && <>
-              <Link to="/players" className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
-              <Link to="/admins" className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
+              <Link to="/players" replace={sideways} className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
+              <Link to="/admins" replace={sideways} className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
             </>}
             <AccountMenu user={session.user} membership={session.membership} memberships={session.memberships}
               onSwitchClub={session.switchClub} needRefresh={needRefresh}
@@ -73,7 +78,7 @@ export default function App() {
           <Route path="/rankings/c/:clubId/p/:playerId" element={<PlayerHistory />} />
           <Route path="/rankings/p/:playerId" element={<OldPlayerLink />} />
           <Route path="/t/:id" element={<TournamentPage />} />
-          <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><Link className="btn" to="/">Go home</Link></div></div>} />
+          <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><UpLink className="btn" to="/">Go home</UpLink></div></div>} />
         </Routes>
       </main>
       {needRefresh && (

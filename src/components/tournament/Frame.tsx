@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
+import { UpLink } from "../../nav";
 import type { Match, Team, Tournament } from "../../lib/types";
 import Header from "./Header";
 import RatingsBar, { StaleBanner } from "./RatingsBar";
@@ -20,7 +21,7 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
   const [tab, setTab] = useState<Tab>(() => (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) as Tab : "matches"));
   const [toast, setToast] = useState<string | null>(null);
   const [rating, setRating] = useState(false); // a finalize or undo is running on this device
-  const go = (x: Tab) => { setTab(x); history.replaceState(null, "", `#${x}`); };
+  const go = (x: Tab) => { setTab(x); history.replaceState(history.state, "", `#${x}`); };
   const tabs = canMoney ? TABS : TABS.filter((x) => x !== "money");
   const shown: Tab = tabs.includes(tab) ? tab : "matches";
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
@@ -39,7 +40,7 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
       <div><Link className="btn" to={`/rankings/c/${t.clubId}`}>Player rankings</Link></div>
       {!isAdmin && (
         <p className="muted small">
-          Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <Link to="/">Sign in</Link> to edit.</>}
+          Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <UpLink to="/">Sign in</UpLink> to edit.</>}
         </p>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}

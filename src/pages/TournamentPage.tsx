@@ -1,5 +1,6 @@
 import { useMemo, useRef } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { UpLink } from "../nav";
 import { useSessionContext } from "../session";
 import { membershipFor, useCanSeeMoney, useTeamPlayers, useTournament } from "../data/hooks";
 import { endTime, restingSlot, ROUNDS, slotTime } from "../lib/schedule";
@@ -42,7 +43,7 @@ export default function TournamentPage() {
       <div className="center"><div className="welcome">
         <h2>Tournament not found</h2>
         <p className="muted">The link may be wrong, or the tournament was deleted.</p>
-        <Link className="btn" to="/">Go home</Link>
+        <UpLink className="btn" to="/">Go home</UpLink>
       </div></div>
     );
   }

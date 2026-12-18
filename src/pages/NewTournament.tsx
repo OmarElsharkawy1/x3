@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
+import { useNav } from "../nav";
 import { useSessionContext } from "../session";
 import { createTournament } from "../data/api";
 import { endTime } from "../lib/schedule";
@@ -12,6 +13,7 @@ const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Afr
 export default function NewTournament() {
   const s = useSessionContext();
   const nav = useNavigate();
+  const { up } = useNav();
   const [name, setName] = useState("Padel Night");
   const [date, setDate] = useState(cairoToday());
   const [startTime, setStart] = useState("21:00");
@@ -40,7 +42,7 @@ export default function NewTournament() {
           name, date, startTime, matchMinutes, teamsPerGroup: n, ...(cup ? { format: "cup12" as const } : {}),
         });
         // Next: the night's players, then the teams.
-        nav(`/t/${id}#teams`);
+        nav(`/t/${id}#teams`, { replace: true }); // the night takes the form's place
       } catch (e) { console.error(e); setErr("Couldn't create the tournament. Check your connection and try again."); setBusy(false); }
     }}>
       <h1 style={{ fontSize: 26 }}>New tournament</h1>
@@ -78,7 +80,7 @@ export default function NewTournament() {
       {err && <div className="banner err">{err}</div>}
       <div className="row">
         <button className="btn primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create tournament"}</button>
-        <button className="btn ghost" type="button" onClick={() => nav("/")}>Cancel</button>
+        <button className="btn ghost" type="button" onClick={() => up("/")}>Cancel</button>
       </div>
     </form>
   );

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { UpLink } from "../nav";
 import { useSessionContext } from "../session";
 import { recalculate } from "../data/api";
 import { useAllPlayers, useClubNames, useOnline, useRatingsState } from "../data/hooks";
@@ -59,7 +60,7 @@ export function ClubRankings() {
         <div className="card stack">
           <h2>Unknown club</h2>
           <p className="muted">This club isn't on the list.</p>
-          <div><Link className="btn" to="/rankings">See every club's rankings</Link></div>
+          <div><UpLink className="btn" to="/rankings">See every club's rankings</UpLink></div>
         </div>
       </div>
     );
@@ -77,7 +78,7 @@ export function ClubRankings() {
       </div>
       {others.length > 0 && (
         <nav className="row" aria-label="Other clubs">
-          {others.map((c) => <Link key={c.id} className="btn" to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
+          {others.map((c) => <Link key={c.id} className="btn" replace to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
         </nav>
       )}
       {membership && stale && Object.keys(stale).length > 0 && <RecalcBanner busy={busy} online={online} err={err} onRun={recalc} />}

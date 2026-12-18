@@ -75,6 +75,9 @@ h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
   min-width: 44px; min-height: 44px; border-radius: 12px; display: inline-grid; place-items: center;
 }
 .iconbtn:hover { background: rgba(255,255,255,.08); }
+/* The ‹ Back button: on every screen but Home, tucked against the edge so the bar still fits at 320px. */
+.appbar .back { margin-left: -12px; margin-right: -8px; }
+@media (max-width: 380px) { .appbar { gap: 6px; } }
 
 /* Account menu (the avatar) */
 .acct { position: relative; }

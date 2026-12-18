@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
 import { slotTime } from "../../lib/schedule";
 import { hasResult } from "../../lib/standings";
@@ -62,7 +62,7 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
 }
 
 function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
-  const nav = useNavigate();
+  const { up } = useNav();
   const [v, setV] = useState({ name: t.name, date: t.date, startTime: t.startTime, matchMinutes: t.matchMinutes });
   const [confirmDel, setConfirmDel] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -85,7 +85,7 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
           : !confirmDel
           ? <button className="btn danger" type="button" onClick={() => setConfirmDel(true)} style={{ marginLeft: "auto" }}>Delete tournament</button>
           : <span className="confirm" style={{ marginLeft: "auto" }}>Delete this tournament and all its scores?
-              <button className="btn danger sm" type="button" onClick={async () => { await deleteTournament(t.id); nav("/"); }}>Delete</button>
+              <button className="btn danger sm" type="button" onClick={async () => { await deleteTournament(t.id); up("/"); }}>Delete</button>
               <button className="btn sm" type="button" onClick={() => setConfirmDel(false)}>Keep</button>
             </span>}
       </div>

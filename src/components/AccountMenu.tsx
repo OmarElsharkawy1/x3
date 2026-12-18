@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
+import { useNav } from "../nav";
 import type { User } from "firebase/auth";
 import { signOut, type Membership } from "../data/api";
 import { readChoice, saveChoice, type ThemeChoice } from "../lib/theme";
@@ -38,7 +39,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const { key: locationKey } = useLocation();
-  const navigate = useNavigate();
+  const { up } = useNav();
 
   useEffect(() => setOpen(false), [locationKey]);
 
@@ -108,7 +109,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
                   const on = m.clubId === membership?.clubId;
                   return (
                     <button key={m.clubId} type="button" className="acct-club" aria-pressed={on}
-                      onClick={() => { setOpen(false); if (!on) { onSwitchClub(m.clubId); navigate("/"); } }}>
+                      onClick={() => { setOpen(false); if (!on) { onSwitchClub(m.clubId); up("/"); } }}>
                       <span className="tick" aria-hidden="true">{on ? "✓" : ""}</span>
                       <span className="club-name">{m.clubName}</span>
                       <span className="club-role">{m.role === "owner" ? "Owner" : "Admin"}</span>

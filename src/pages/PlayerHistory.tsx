@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
+import { UpLink } from "../nav";
 import { useAllPlayers, useClubNames, usePlayerEvents } from "../data/hooks";
 import { clubStanding, mainClub } from "../lib/rating";
 
@@ -31,7 +32,7 @@ export default function PlayerHistory() {
   const byId = useMemo(() => new Map((players ?? []).map((p) => [p.id, p])), [players]);
   const name = (id: string) => byId.get(id)?.name ?? "Unknown player";
   const club = clubs?.find((c) => c.id === clubId)?.name ?? "this club";
-  const back = <div><Link to={`/rankings/c/${clubId}`}>← {club} rankings</Link></div>;
+  const back = <div><UpLink to={`/rankings/c/${clubId}`}>← {club} rankings</UpLink></div>;
 
   if (players === null || clubs === null) return <div className="center muted">Loading…</div>;
   const p = byId.get(playerId);
