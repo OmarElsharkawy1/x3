@@ -1,4 +1,4 @@
-import { expect, fitsWidth, list, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
+import { expect, fitsWidth, goOffline, list, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
 
 const pairs = (teams: { playerIds?: string[] }[]) => teams.map((t) => [...(t.playerIds ?? [])].sort().join("|")).filter(Boolean);
 
@@ -40,4 +40,17 @@ test("too many on the list, or scores already in: no teams are made", async ({ p
   await page.goto("/t/n2#teams");
   await expect(page.getByRole("button", { name: "Edit teams" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Make balanced teams" })).toHaveCount(0);
+});
+
+test("without a connection teams are still made, and it says the partners weren't checked", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-24", onList: 16 });
+  await signIn(page);
+  await page.goto("/t/n1#teams");
+  await expect(page.locator(".np-list li")).toHaveCount(16);
+  await goOffline(context);
+  await page.reload();
+  await page.getByRole("button", { name: "Make balanced teams" }).click();
+  await expect(page.getByText("Couldn't check who were partners recently: that needs a connection.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save teams" })).toBeVisible();
 });

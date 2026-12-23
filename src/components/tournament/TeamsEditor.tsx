@@ -51,7 +51,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
   const seat5Players = teams.some((x) => x.slot === 5 && (x.playerIds?.length ?? 0) > 0);
   const losesPlayers = (k: TeamsPerGroup) => k === 4 && seat5Players;
 
-  const [made, setMade] = useState<(MadeTeams & { left: number }) | null>(null);
+  const [made, setMade] = useState<(MadeTeams & { left: number; checked: boolean }) | null>(null);
   const [making, setMaking] = useState(false);
   const places = neededPlayers(t);
   const tooMany = lists.night.length - places;
@@ -61,8 +61,8 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
     setMaking(true);
     const recent = await recentPartners(t);
     const rated = lists.night.map((p) => ({ id: p.id, rating: clubStanding(p, t.clubId)?.rating ?? START_RATING }));
-    const r = makeTeams(rated, groups, n, recent);
-    setMade({ ...r, left: places - rated.length });
+    const r = makeTeams(rated, groups, n, recent ?? new Set());
+    setMade({ ...r, left: places - rated.length, checked: recent !== null });
     setSeats((prev) => ({ ...prev, ...r.seats }));
     setHints({});
     setEditing(true);
@@ -115,7 +115,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
               : made && editing
                 ? <>
                     Balanced by {club}'s rankings: every team averages {Math.round(made.low)} to {Math.round(made.high)}.{" "}
-                    {made.repeats.length
+                    {!made.checked ? "Couldn't check who were partners recently: that needs a connection." : made.repeats.length
                       ? `${made.repeats.map(([a, b]) => `${nameOf(a)} and ${nameOf(b)}`).join("; ")} were partners recently.`
                       : `Nobody has a partner from the last ${RECENT_NIGHTS} nights.`}{" "}
                     {made.left > 0 && `${made.left} place${made.left === 1 ? " is" : "s are"} still empty. `}

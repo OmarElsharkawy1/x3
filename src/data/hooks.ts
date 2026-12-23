@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, collectionGroup, doc, documentId, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import { pairKey } from "../lib/makeTeams";
@@ -248,11 +248,12 @@ export function useLastNight(clubId: string, players: Player[] | null): { date: 
     } catch { /* read it again */ }
     let on = true;
     (async () => {
-      const nights = await getDocs(query(collection(db, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"), limit(8)));
+      // From the server: the phone may hold only some of these, and the result is kept.
+      const nights = await getDocsFromServer(query(collection(db, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"), limit(8)));
       const night = nights.docs.find((d) => d.data().finalizedAt);
       if (!night || !on) return;
       const date = String(night.data().date);
-      const events = await getDocs(query(collectionGroup(db, "ratingEvents"), where("date", "==", date)));
+      const events = await getDocsFromServer(query(collectionGroup(db, "ratingEvents"), where("date", "==", date)));
       if (!on || !events.size) return;
       const next = { stamp, date, changes: nightChanges(events.docs.map((d) => ({ ...(d.data() as StoredEvent), playerId: d.ref.parent.parent!.id })), night.id) };
       setFound(next);
@@ -408,16 +409,16 @@ export function useTeamsOnce(ids: string[]): Record<string, Team[]> {
 /** How many of the club's nights back "recent partners" goes. */
 export const RECENT_NIGHTS = 3;
 
-/** Who partnered whom on the club's last nights before this one (pairKey), to keep them apart in "Make teams". Empty when it can't be read in time. */
-export async function recentPartners(t: Pick<Tournament, "id" | "clubId" | "date">): Promise<Set<string>> {
+/** Who partnered whom on the club's last nights before this one (pairKey), to keep them apart in "Make teams". null when it can't be read in time. */
+export async function recentPartners(t: Pick<Tournament, "id" | "clubId" | "date">): Promise<Set<string> | null> {
   const load = async () => {
-    const nights = await getDocs(query(collection(db, "tournaments"), where("clubId", "==", t.clubId), where("date", "<=", t.date), orderBy("date", "desc"), limit(RECENT_NIGHTS + 1)));
+    const nights = await getDocsFromServer(query(collection(db, "tournaments"), where("clubId", "==", t.clubId), where("date", "<=", t.date), orderBy("date", "desc"), limit(RECENT_NIGHTS + 1)));
     const ids = nights.docs.map((d) => d.id).filter((id) => id !== t.id).slice(0, RECENT_NIGHTS);
-    const teams = await Promise.all(ids.map((id) => getDocs(collection(db, "tournaments", id, "teams"))));
+    const teams = await Promise.all(ids.map((id) => getDocsFromServer(collection(db, "tournaments", id, "teams"))));
     return new Set(teams.flatMap((s) => s.docs).flatMap((d) => {
       const [a, b] = (d.data() as Team).playerIds ?? [];
       return a && b ? [pairKey(a, b)] : [];
     }));
   };
-  return withTimeout(load(), 5_000).catch((e) => { console.error(e); return new Set<string>(); });
+  return withTimeout(load(), 5_000).catch((e) => { console.error(e); return null; });
 }

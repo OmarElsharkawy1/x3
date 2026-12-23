@@ -45,6 +45,13 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - Reset teams clears all players and scores (the night's list and its Paid ticks stay).
   - Switching between 8 and 10 teams rebuilds the schedule and clears scores, after confirming. Going to 8 also takes the players off A5 and B5 (it asks first, even with no scores).
   - Clear all scores.
+- **Match night** (`src/lib/night.ts`): the Matches tab marks the round being played **On now**, folds the rounds already finished when the tab opens (never while someone is typing), and shows the champions at the top once the final is decided. **Your matches** (`MyMatches`): a player picks their name once per phone (`x3.me`, for every night) and sees their next match, court and opponent; their team is marked everywhere, and "You" shows on the ranking. No account. A score the database refuses says so and the old one comes back.
+- **The list from WhatsApp:** **Paste a list** on the Teams tab reads a copied message (numbers, ticks, chat stamps, "Ali & Omar"), adds the names it's sure of, and asks about the rest; a new player is only added when chosen, never by itself (a misspelling would put someone on the shared list twice). **Share list** sends it back with who has paid.
+- **Make balanced teams** (`src/lib/makeTeams.ts`): from the night's list and the club's ratings, strongest with weakest, groups dealt in a zig-zag, partners from the last 3 nights kept apart; "Make different teams" gives another as close. Nothing is saved until **Save teams**. Not offered on typed-name nights, finalized nights, once any score is in, or with too many on the list.
+- **Results image** (next to Schedule image, once the final is decided): champions, the knockouts and the group tables.
+- **Ranking extras:** ▲/▼ is what the club's last finalized night did (`useLastNight`: read from the server once per phone and ranking, then remembered, to save reads). A player's page has won/drawn/lost, games won, best partner (2+ matches together) and a rating chart, all from the matches loaded.
+- **Home** lists Tonight (until 5 AM), Coming up and Past nights. A new night starts with the last one's size and match length.
+- **Backup** (Admins page, the owner only): downloads one JSON file with everything the club has. The free plan makes no backups. Restoring is by hand.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting").
 - **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
 - **PWA:** installable, offline Firestore cache (scores entered offline sync later), and an update prompt.
@@ -67,8 +74,9 @@ React 19 + TypeScript + Vite 6, `vite-plugin-pwa`, Firebase JS SDK v11 (Auth wit
 
 ```bash
 npm install
-npm test            # vitest: schedule/standings/bracket, cup, names, team labels, night's list, money, clubs, ratings, back navigation (src/lib/*.test.ts)
+npm test            # vitest: all the logic in src/lib (*.test.ts next to each file)
 npm run test:rules  # firestore.rules against the Firestore emulator (needs Java; offline demo project)
+npm run test:e2e    # the real app in a phone-sized browser against the emulators (Playwright; needs Java)
 npm run dev         # needs .env.local (see .env.example)
 npm run build       # tsc -b && vite build
 npm run deploy      # build + firebase deploy (hosting + firestore rules/indexes)
@@ -86,12 +94,18 @@ src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, tak
 src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), nightRows()
 src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
-src/lib/exportImage.ts   renderScheduleImage() canvas PNG (8/10-team and cup layouts) + shareOrDownload()
+src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts) + shareOrDownload()
 src/lib/theme.ts         System/Light/Dark choice (localStorage x3.theme); index.html's inline script applies it before paint
 src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ is set by vite.config.ts)
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
                          clubStanding(), clubRanking(), mainClub()
-src/lib/shareLink.ts     shareLink(): the share sheet, or copy the link
+src/lib/shareLink.ts     shareLink(), shareText(): the share sheet, or copy
+src/lib/night.ts         the night as it's played: currentSlot(), liveSlot(), resolveMatches(), myNight()
+src/lib/pasteList.ts     parseNames(), matchName() (WhatsApp message → players), listText() (back again)
+src/lib/makeTeams.ts     makeTeams() (balanced teams), pairKey()
+src/lib/playerStats.ts   playerStats(), ratingLine(), nightChanges()
+src/lib/myClubs.ts       the clubs remembered on this device, so the app opens for an organizer with no signal
+src/lib/me.ts, useNow.ts, useTitle.ts, staleChunk.ts   who you are on this phone; the clock; the page title; one reload after a release
 src/lib/trail.ts         back navigation decisions: parentOf(), recordTrail(), backPlan(), upPlan()
 src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, listPayers/paidKeys (Paid from the list), totals, shares (rounding, losses), summarize, defaultFee
 src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches, money,
@@ -100,13 +114,15 @@ src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, pla
 src/data/hooks.ts        live listeners: useSession (memberships, switchClub), membershipFor, useTournament (with its list: entries), useClubTournaments, useClubAdmins, useAllPlayers, useTeamPlayers, useOnline,
                          ratings: useRatingsState, usePlayerEvents (a player's matches at one club), useClubNames,
                          money: useMoneyAccess/useCanSeeMoney, useMoneyAccessIds, useMoneyPeople, useMoneyNights, useMoneyRules, useTeamsOnce, useClubEntries
+src/data/backup.ts       readBackup(): everything the owner may read, as path → document
 src/pages/               Home (sign-in, list), NewTournament, TournamentPage (8/10 teams), CupPage (12 teams), MoneyTab, Finances, Players, Admins,
                          Rankings (/rankings picker, /rankings/c/:clubId), PlayerHistory (/rankings/c/:clubId/p/:playerId; OldPlayerLink for /rankings/p/:playerId)
 src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Slot, useCollapsed),
                          GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
-src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
-src/nav.tsx              back navigation: useTrail() (mounted in App), useNav() {back, up}, UpLink, GoHome, BackButton
+                         MyMatches, Champions, PasteList
+src/components/          PlayerPicker (one player box), RatingChart (a player's rating, inline SVG), ErrorBoundary, TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
+src/nav.tsx              back navigation: useTrail() (mounted in App), useNav() {back, up}, UpLink, SideLink (Players ↔ Admins), GoHome, BackButton
 src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
 firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds array-contains (collection group, for deletePlayer);
@@ -114,6 +130,8 @@ firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds ar
                          entries.clubId (collection group, for Finances)
 docs/DATA_MODEL.md       current schema + how it grows
 tests/rules/             rules tests: run the real src/data/api.ts against the emulator as different people
+tests/e2e/               browser tests (Playwright). fixtures.ts seeds the emulators; each worker has its own database
+.github/workflows/checks.yml   runs every test and the build on pull requests and main. It never deploys
 ```
 
 ## Data model (v0.1)
@@ -157,12 +175,16 @@ tournaments/{tid}/entries/{playerId}  public read; the night's list: paid (bool)
 - **Verified on real Firebase:** desktop Google sign-in and club creation, and the deployed rules (guests can read tournaments; club data and writes are refused). **Not yet verified:** sign-in from the installed iPhone app (redirect flow).
 - **iPhone sign-in:** `signInWithRedirect` is used in standalone PWA mode and popups otherwise. After the first deploy, set `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.web.app` and add `https://<project-id>.web.app/__/auth/handler` to the Google OAuth client's authorized redirect URIs, then redeploy.
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.
-- **Google Fonts:** Montserrat and Inter are loaded from Google Fonts with system fallbacks.
+- **Fonts** (Montserrat, Inter) ship with the app in `src/assets/fonts`: no request to Google, and they work offline. Not preloaded on purpose (it slowed the first load).
+- **Loading:** Firebase and React are separate files that rarely change, and organizer screens, the Money tab and the image code load when opened. `index.html` draws the top bar before any code runs. Keep new organizer-only code out of the main file.
+- **Offline organizer:** nothing on the way in may wait for a Firestore *write* (with no signal it never finishes). `loadMemberships` writes only when something changed.
+- **Link previews:** WhatsApp shows the same card for every page (`public/brand/share.png`, tags in `index.html`); a card per tournament would need a server. Search engines are asked not to list the app (`noindex`), because of players' names.
 
 ## Brand and UI conventions
 
 - **Colors:** navy `#0B1426`, gold `#D4AF5A`, off-white `#F5F5F2`. Group A is blue and Group B is purple. Dark mode follows the system setting unless the admin picks Light or Dark in the account menu. Dark colors are keyed off `:root[data-theme="dark"]`, never the media query.
 - **Fonts:** Montserrat for display text, Inter for body text.
+- **Readable colours:** text needs 4.5:1 in both themes. Text on a group or status colour uses `--chip-ink`; gold as text on the page uses `--gold-text`. `tests/e2e/a11y.spec.ts` checks every screen in both themes at 320px, and that nothing is under 44px: add new screens to it.
 - **Mobile first:** tap targets at least 44px, safe-area padding, and no horizontal page scroll (wide tables scroll inside their own box).
 - **Copy:** plain and specific, with buttons that say what they do. Confirmations are shown inside the page; never use `confirm()`.
 - **Time zone:** Africa/Cairo. Times show as 12-hour ("9:40 PM").
@@ -183,7 +205,7 @@ Planned with Omar; the v0.1 schema was designed so these become **new collection
   - The organizer's InstaPay link is shown to players. The player submits the reference number and an admin confirms by hand; InstaPay has no API.
   - Tracks amount due and received, and whether one payment covers a partner.
   - Stored in `tournaments/{tid}/payments`.
-- **Auto matchmaking:** pair the strongest player with the weakest to balance teams, deal teams into groups by team rating in a zig-zag order, and avoid repeating recent partners.
+- **Auto matchmaking:** built (Make balanced teams, above).
 - **Badges and feedback:** good spirit, team player, bad attitude, late. Full records are admin-only (giver hidden); counts are public on the player.
 - **Inbox, announcements and audit log.**
 - **Phone numbers and push tokens** live in `users/{uid}/private/contact`, because Firestore rules are per document, not per field.

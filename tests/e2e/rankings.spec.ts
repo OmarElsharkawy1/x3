@@ -1,4 +1,4 @@
-import { expect, fitsWidth, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
+import { expect, fitsWidth, goOffline, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
 
 /** p1 and p2 won twice together on the 12th; on the 19th p1 lost with p3. Newest last. */
 async function seedRatings() {
@@ -78,4 +78,20 @@ test("Home puts tonight first, then what's coming; a new night starts like the l
   await page.getByRole("link", { name: "+ New tournament" }).click();
   await expect(page.getByRole("button", { name: "8 teams" })).toHaveAttribute("aria-pressed", "true"); // the latest night has 8
   await fitsWidth(page);
+});
+
+test("with no signal the last night's changes aren't worked out from the few records the phone has", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  await page.goto("/rankings/c/x3"); // the ranking and the nights are on the phone…
+  await expect(page.locator(".rank-list .delta")).toHaveCount(2);
+  await page.goto("/rankings/c/x3/p/p1"); // …and only one player's records of that night
+  await expect(page.locator(".stats")).toBeVisible();
+  await page.evaluate(() => localStorage.removeItem("x3.lastNight.x3"));
+  await goOffline(context);
+  await page.goto("/rankings/c/x3");
+  await expect(page.locator(".rank-list li")).toHaveCount(3);
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => localStorage.getItem("x3.lastNight.x3"))).toBeNull();
+  await expect(page.locator(".rank-list .delta")).toHaveCount(0);
 });
