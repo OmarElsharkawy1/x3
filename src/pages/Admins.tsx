@@ -1,4 +1,6 @@
 import { useTitle } from "../lib/useTitle";
+import { readBackup } from "../data/backup";
+import { cairoToday } from "../lib/schedule";
 import { useState } from "react";
 import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
@@ -17,6 +19,7 @@ export default function Admins() {
   const moneySwitches = isOwner && s.membership?.finances === true;
   const moneyIds = useMoneyAccessIds(moneySwitches ? s.membership?.clubId : undefined);
   const [moneyErr, setMoneyErr] = useState(false);
+  const [removeErr, setRemoveErr] = useState(false);
 
   if (s.loading) return <div className="center muted">Loading…</div>;
   if (!s.user || !s.membership) return <GoHome />;
@@ -36,6 +39,7 @@ export default function Admins() {
       </div>
       <div className="card stack">
         <h2>Current admins</h2>
+        {removeErr && <div className="banner err" role="alert">Couldn't remove them. Check your connection and try again.</div>}
         {moneyErr && <div className="banner err" role="alert">Couldn't change money access. Check your connection and try again.</div>}
         {admins.map((a) => (
           <div key={a.uid} className="admin-row">
@@ -49,7 +53,11 @@ export default function Admins() {
               {isOwner && a.role !== "owner" && (confirmUid !== a.uid
                 ? <button className="btn ghost sm" onClick={() => setConfirmUid(a.uid)}>Remove</button>
                 : <span className="confirm">Remove?
-                    <button className="btn danger sm" onClick={async () => { await removeAdmin(s.membership!.clubId, a.uid); setConfirmUid(null); }}>Remove</button>
+                    <button className="btn danger sm" onClick={() => {
+                      setConfirmUid(null);
+                      setRemoveErr(false);
+                      removeAdmin(s.membership!.clubId, a.uid).catch(() => setRemoveErr(true));
+                    }}>Remove</button>
                     <button className="btn sm" onClick={() => setConfirmUid(null)}>Keep</button>
                   </span>)}
             </div>
@@ -95,6 +103,39 @@ export default function Admins() {
           </div>
         )}
       </form>
+      {isOwner && <BackupCard clubId={s.membership.clubId} clubName={s.membership.clubName} finances={s.membership.finances === true} />}
+    </div>
+  );
+}
+
+/** The free plan makes no backups, so the owner can keep one. */
+function BackupCard({ clubId, clubName, finances }: { clubId: string; clubName: string; finances: boolean }) {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const save = async () => {
+    setState("busy");
+    try {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(await readBackup(clubId, finances))], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${clubName.replace(/[^A-Za-z0-9]+/g, "-")}-backup-${cairoToday()}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      setState("done");
+    } catch (e) {
+      console.error(e);
+      setState("failed");
+    }
+  };
+  return (
+    <div className="card stack">
+      <h2>Backup</h2>
+      <p className="muted small">
+        A file with every night, score, player and rating of {clubName}{finances ? ", and its money" : ""}. Nothing is backed up by itself, so keep one
+        after a big night. It holds {finances ? "private amounts and " : ""}admins' emails: don't share it.
+      </p>
+      {state === "done" && <div className="banner" role="status">Backup saved. Look in your downloads.</div>}
+      {state === "failed" && <div className="banner err" role="alert">Couldn't make the backup. It needs a connection: check yours and try again.</div>}
+      <div><button type="button" className="btn" disabled={state === "busy"} onClick={save}>{state === "busy" ? "Collecting…" : "Download a backup"}</button></div>
     </div>
   );
 }
