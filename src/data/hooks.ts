@@ -3,6 +3,7 @@ import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth"
 import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
+import { forgetClubs, rememberClubs, rememberedClubs } from "../lib/myClubs";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import type { StoredEvent } from "../lib/rating";
 import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
@@ -33,27 +34,47 @@ export function useSession(): Session {
 
   useEffect(() => {
     getRedirectResult(auth).catch((e) => setError(friendlyAuthError(e)));
+    let last: string | null = null;
     return onAuthStateChanged(auth, async (u) => {
       setUser(u);
-      setClubs(NO_CLUBS);
-      if (!u) { setLoading(false); return; }
-      setLoading(true);
+      if (!u) {
+        if (last) forgetClubs(last); // signed out on this device
+        last = null;
+        setClubs(NO_CLUBS); setLoading(false);
+        return;
+      }
+      last = u.uid;
+      // Open on the clubs this device remembers, then check with the server: with no signal that check may never finish.
+      const known = rememberedClubs(u.uid);
+      setClubs(known ?? NO_CLUBS);
+      setLoading(!known);
       try {
-        setClubs(await loadMemberships(u));
+        const found = await loadMemberships(u);
+        if (last !== u.uid) return; // signed out (or someone else signed in) meanwhile
+        // Keep a club picked while the check was running.
+        const now = { ...found, current: found.all.find((m) => m.clubId === picked.current) ?? found.current };
+        setClubs(now);
+        rememberClubs(u.uid, now);
         setError(null);
       } catch (e) {
         console.error(e);
-        setError("Couldn't load your club. Check your connection and reload.");
+        if (!known) setError("Couldn't load your club. Check your connection and reload.");
       } finally {
         setLoading(false);
       }
     });
   }, []);
 
+  const picked = useRef<string | null>(null);
   const switchClub = useCallback((clubId: string) => {
-    setClubs((c) => ({ ...c, current: c.all.find((m) => m.clubId === clubId) ?? c.current }));
-    if (user) saveCurrentClub(user.uid, clubId).catch((e) => console.error(e));
-  }, [user]);
+    picked.current = clubId;
+    const next = { ...clubs, current: clubs.all.find((m) => m.clubId === clubId) ?? clubs.current };
+    setClubs(next);
+    if (user) {
+      rememberClubs(user.uid, next);
+      saveCurrentClub(user.uid, clubId).catch((e) => console.error(e));
+    }
+  }, [user, clubs]);
 
   return { loading, user, membership: clubs.current, memberships: clubs.all, switchClub, error };
 }
