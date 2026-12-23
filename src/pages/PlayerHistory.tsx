@@ -1,4 +1,6 @@
 import { useMemo } from "react";
+import RatingChart from "../components/RatingChart";
+import { playerStats, ratingLine } from "../lib/playerStats";
 import { Navigate, useParams } from "react-router-dom";
 import { UpLink } from "../nav";
 import { useAllPlayers, useClubNames, usePlayerEvents } from "../data/hooks";
@@ -49,6 +51,9 @@ export default function PlayerHistory() {
   }
 
   const here = clubStanding(p, clubId);
+  const stats = playerStats(events ?? []);
+  const line = ratingLine(events ?? []);
+  const span = more ? `Last ${events!.length} matches` : `All ${events?.length ?? 0} matches`;
   return (
     <div className="stack" style={{ maxWidth: 620 }}>
       {back}
@@ -64,6 +69,21 @@ export default function PlayerHistory() {
           </div>
         )}
       </div>
+      {!!events?.length && (
+        <div className="card stack">
+          <dl className="stats">
+            <div><dt>Won</dt><dd>{stats.won}</dd></div>
+            <div><dt>Drawn</dt><dd>{stats.drawn}</dd></div>
+            <div><dt>Lost</dt><dd>{stats.lost}</dd></div>
+            <div><dt>Games won</dt><dd>{Math.round((stats.gamesWon / (stats.games || 1)) * 100)}%</dd></div>
+          </dl>
+          {line.length > 3 && <RatingChart points={line} title={`Rating · ${span.toLowerCase()}`} name={name} />}
+          {stats.best && (
+            <p className="small">Best partner: <b>{name(stats.best.id)}</b>{" "}
+              <span className="muted">{signed(stats.best.delta)} points in {stats.best.matches} matches together</span></p>
+          )}
+        </div>
+      )}
       <p className="muted small">{NOTE}</p>
       {events === null && <div className="muted">Loading matches…</div>}
       {events?.length === 0 && <div className="card"><p className="muted">No rated matches at {club} yet.</p></div>}

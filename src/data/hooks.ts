@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
 import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import { pairKey } from "../lib/makeTeams";
+import { nightChanges } from "../lib/playerStats";
 import { withTimeout } from "../lib/timeout";
 import { forgetClubs, rememberClubs, rememberedClubs } from "../lib/myClubs";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
-import type { StoredEvent } from "../lib/rating";
+import { clubRanking, type StoredEvent } from "../lib/rating";
 import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
@@ -227,11 +228,43 @@ export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20)
   useEffect(() => onSnapshot(
     // One extra tells whether there are more.
     query(collection(db, "players", playerId, "ratingEvents"), where("clubId", "==", clubId), orderBy("key", "desc"), limit(shown + 1)),
-    (s) => setState({ id, events: s.docs.slice(0, shown).map((d) => d.data() as StoredEvent), hasMore: s.docs.length > shown }),
+    (s) => setState({ id, events: s.docs.slice(0, shown).map((d) => ({ ...(d.data() as StoredEvent), playerId })), hasMore: s.docs.length > shown }),
     (e) => { console.error(e); setState({ id, events: [], hasMore: false }); },
   ), [id, playerId, clubId, shown]);
   const mine = state?.id === id ? state : null;
   return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null };
+}
+
+/**
+ * What the club's last finalized night did to each player's rating (playerId → points), with its date. Read once per
+ * device and ranking, then remembered: a night is about 100 records and the free plan counts reads.
+ */
+export function useLastNight(clubId: string, players: Player[] | null): { date: string; changes: Record<string, number> } | null {
+  const [found, setFound] = useState<{ stamp: string; date: string; changes: Record<string, number> } | null>(null);
+  // Changes when any rating here does: a new night, an undo, a recalculation.
+  const stamp = useMemo(() => players && `${clubId}|${clubRanking(players, clubId).map((r) => `${r.p.id}${r.s.rating}/${r.s.ratedMatches}`).join()}`, [players, clubId]);
+  useEffect(() => {
+    if (!stamp || stamp === `${clubId}|`) return;
+    const key = `x3.lastNight.${clubId}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (saved?.stamp === stamp) { setFound(saved); return; }
+    } catch { /* read it again */ }
+    let on = true;
+    (async () => {
+      const nights = await getDocs(query(collection(db, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"), limit(8)));
+      const night = nights.docs.find((d) => d.data().finalizedAt);
+      if (!night || !on) return;
+      const date = String(night.data().date);
+      const events = await getDocs(query(collectionGroup(db, "ratingEvents"), where("date", "==", date)));
+      if (!on || !events.size) return;
+      const next = { stamp, date, changes: nightChanges(events.docs.map((d) => ({ ...(d.data() as StoredEvent), playerId: d.ref.parent.parent!.id })), night.id) };
+      setFound(next);
+      try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* asked again next time */ }
+    })().catch((e) => console.error(e));
+    return () => { on = false; };
+  }, [stamp, clubId]);
+  return found?.stamp === stamp ? found : null;
 }
 
 /** Every club's public name (clubNames), by name; null while loading. */

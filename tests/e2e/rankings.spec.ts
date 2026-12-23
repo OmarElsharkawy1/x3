@@ -1,0 +1,81 @@
+import { expect, fitsWidth, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
+
+/** p1 and p2 won twice together on the 12th; on the 19th p1 lost with p3. Newest last. */
+async function seedRatings() {
+  const E: [string, string, string, number, number, number, string][] = [
+    // player, night, match, before, delta, games for (against 3), partner
+    ["p1", "old", "A-r0-0", 1000, 12, 5, "p2"], ["p1", "old", "A-r1-0", 1012, 8, 4, "p2"], ["p1", "new", "A-r0-0", 1020, -7.4, 1, "p3"], ["p1", "new", "A-r1-0", 1012.6, 0.4, 3, "p3"],
+    ["p2", "old", "A-r0-0", 1000, 12, 5, "p1"], ["p2", "old", "A-r1-0", 1012, 8, 4, "p1"],
+    ["p3", "new", "A-r0-0", 1000, -7.4, 1, "p1"], ["p3", "new", "A-r1-0", 992.6, 0.4, 3, "p1"],
+  ];
+  const now: Record<string, [number, number]> = {};
+  const docs: Record<string, Record<string, unknown>> = { "clubNames/sh": { name: "SH-Padel" } };
+  E.forEach(([p, tid, mid, before, delta, gf, mate], i) => {
+    const date = tid === "old" ? "2026-12-12" : "2026-12-19";
+    docs[`players/${p}/ratingEvents/${tid}_${mid}`] = { tid, clubId: "x3", matchId: mid, date, key: `${date}|21:00|${tid}|${mid}`, before, after: before + delta, delta,
+      nBefore: i, gamesFor: gf, gamesAgainst: 3, share: .5, expected: .5, k: 48, teammateId: mate, opponentIds: ["p4", "p5"] };
+    now[p] = [Math.round((before + delta) * 10) / 10, (now[p]?.[1] ?? 0) + 1];
+  });
+  for (const [p, [rating, n]] of Object.entries(now)) {
+    const x = PLAYERS.find((q) => q.id === p)!;
+    docs[`players/${p}`] = { name: x.name, nameKey: x.name.toLowerCase().replace(" ", ""), clubId: "x3", uid: null, createdBy: "seed", ratedMatches: n, ratings: { x3: { rating, ratedMatches: n } } };
+  }
+  await seedNight("old", { date: "2026-12-12", teams: true });
+  await seedNight("new", { date: "2026-12-19", teams: true });
+  await seedNight("next", { date: "2026-12-26" });
+  for (const id of ["old", "new"]) docs[`tournaments/${id}`] = { clubId: "x3", name: id, date: id === "old" ? "2026-12-12" : "2026-12-19", startTime: "21:00", matchMinutes: 25, courts: 4, teamsPerGroup: 5, status: "active", knockoutCourts: { sf1: 2, sf2: 3, final: 2 }, createdBy: "seed", finalizedAt: 1 };
+  await put(docs);
+}
+
+test("the ranking shows what the last night changed, and marks you", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  await page.addInitScript(() => localStorage.setItem("x3.me", "p1"));
+  await page.goto("/rankings/c/x3");
+  const row = (n: string) => page.locator(".rank-list li", { hasText: n });
+  await expect(row("Adam Nabil")).toContainText("1013▼ 7");
+  await expect(row("Adam Nabil")).toContainText("You");
+  await expect(row("Basel Nabil").locator(".delta")).toHaveCount(0); // didn't play that night
+  await expect(page.getByText("the last night, Saturday 19 December.")).toBeVisible();
+  // Read once: the second visit uses what the phone kept.
+  let asked = 0;
+  page.on("request", (r) => { if (r.url().includes("firestore") && (r.postData() ?? "").includes("ratingEvents")) asked++; });
+  await page.reload();
+  await expect(row("Adam Nabil")).toContainText("▼ 7");
+  expect(asked).toBe(0);
+  await fitsWidth(page);
+});
+
+test("a player's page adds up their matches and draws their rating", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  await page.goto("/rankings/c/x3/p/p1");
+  await expect(page.locator(".stats")).toHaveText("Won2Drawn1Lost1Games won52%");
+  await expect(page.getByText("Best partner: Basel Nabil +20.0 points in 2 matches together")).toBeVisible();
+  const chart = page.getByRole("img", { name: /Rating · all 4 matches: from 1000 to 1013/ });
+  await chart.focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator(".rchart-read")).toHaveText("1013 19 Dec, 1–3 v Emad Nabil & Farah Nabil");
+  await page.keyboard.press("Home");
+  await expect(page.locator(".rchart-read")).toHaveText("1000 before these matches");
+  await fitsWidth(page);
+});
+
+test("Home puts tonight first, then what's coming; a new night starts like the last one", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  await seedNight("later", { name: "Later", date: "2027-01-02" });
+  await page.clock.setFixedTime(new Date("2026-12-20T08:00:00Z"));
+  await signIn(page);
+  await expect(page.getByRole("region", { name: "Tonight" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Coming up" }).locator("h3")).toHaveText(["Test Night", "Later"]);
+  await expect(page.getByRole("region", { name: "Past nights" }).locator("h3")).toHaveText(["new", "old"]);
+  await page.clock.setFixedTime(new Date("2026-12-19T22:30:00Z")); // 00:30 in Cairo: they're still playing
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Tonight" }).locator("h3")).toHaveText(["new"]);
+
+  await seedNight("later", { name: "Later", date: "2027-01-02" });
+  await page.getByRole("link", { name: "+ New tournament" }).click();
+  await expect(page.getByRole("button", { name: "8 teams" })).toHaveAttribute("aria-pressed", "true"); // the latest night has 8
+  await fitsWidth(page);
+});

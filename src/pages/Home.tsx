@@ -3,8 +3,10 @@ import { Link } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { signInWithGoogle, signOut } from "../data/api";
 import { friendlyAuthError, useCanSeeMoney, useClubTournaments } from "../data/hooks";
-import { slotTime } from "../lib/schedule";
+import { cairoToday, slotTime } from "../lib/schedule";
+import type { Tournament } from "../lib/types";
 import { finishTime, teamCount } from "../lib/cup";
+import { useNow } from "../lib/useNow";
 
 export default function Home() {
   const s = useSessionContext();
@@ -54,6 +56,14 @@ function Dashboard() {
   const { membership, user } = useSessionContext();
   const list = useClubTournaments(membership!.clubId);
   const canMoney = useCanSeeMoney(membership, user?.uid);
+  // A night runs past midnight: it stays "Tonight" until 5 AM.
+  const today = cairoToday(new Date(useNow().getTime() - 5 * 3_600_000));
+  const nights = list ?? []; // newest first
+  const sections: [string, Tournament[]][] = [
+    ["Tonight", nights.filter((t) => t.date === today)],
+    ["Coming up", nights.filter((t) => t.date > today).reverse()],
+    ["Past nights", nights.filter((t) => t.date < today)],
+  ];
   return (
     <>
       <div className="hero">
@@ -71,24 +81,43 @@ function Dashboard() {
       {list?.length === 0 && (
         <div className="card stack">
           <h2>No tournaments yet</h2>
-          <p className="muted">Create your first one: pick the date, 8 or 10 teams, and type the team names. The schedule is built for you.</p>
+          <p className="muted">Create your first one: pick the date and the number of teams, add the night's players, then make the teams. The schedule is built for you.</p>
           <div><Link className="btn primary" to="/new">Create a tournament</Link></div>
         </div>
       )}
-      <div className="list">
-        {list?.map((t) => (
-          <Link key={t.id} to={`/t/${t.id}`} className="card titem">
-            <div>
-              <h3>{t.name}</h3>
-              <div className="muted small">
-                {new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
-                {" · "}{slotTime(t.startTime, t.matchMinutes, 0)} – {finishTime(t)}
-              </div>
-            </div>
-            <span className="pill">{teamCount(t)} teams</span>
-          </Link>
-        ))}
-      </div>
+      {sections.map(([title, nights]) => nights.length > 0 && (
+        <section className="stack" style={{ gap: 10 }} key={title} aria-label={title}>
+          <h2 className="label">{title}</h2>
+          <div className="list">{nights.map((t) => <Night key={t.id} t={t} tonight={t.date === today} />)}</div>
+        </section>
+      ))}
     </>
+  );
+}
+
+/** "Thu 24 Dec"; the year only when it isn't this one. */
+const day = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", {
+  weekday: "short", day: "numeric", month: "short", ...(date.slice(0, 4) === cairoToday().slice(0, 4) ? {} : { year: "numeric" }),
+});
+/** "9:00 – 11:20 PM", "9:00 PM – 12:30 AM". */
+const timeRange = (t: Tournament) => {
+  const end = finishTime(t), start = slotTime(t.startTime, t.matchMinutes, 0);
+  return `${start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start} – ${end}`;
+};
+
+function Night({ t, tonight }: { t: Tournament; tonight: boolean }) {
+  return (
+    <Link to={`/t/${t.id}`} className={`card titem${tonight ? " tonight" : ""}`}>
+      <div>
+        <h3>{t.name}</h3>
+        <div className="muted small">
+          {day(t.date)} · {timeRange(t)}
+        </div>
+      </div>
+      <span className="titem-side">
+        <span className="pill">{teamCount(t)} teams</span>
+        {t.finalizedAt != null && <span className="muted small">✓ In the rankings</span>}
+      </span>
+    </Link>
   );
 }

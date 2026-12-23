@@ -1,14 +1,13 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { GoHome, useNav } from "../nav";
 import { useSessionContext } from "../session";
 import { createTournament } from "../data/api";
-import { endTime } from "../lib/schedule";
+import { useClubTournaments } from "../data/hooks";
+import { cairoToday, endTime } from "../lib/schedule";
 import { CUP_MINUTES, cupEndTime } from "../lib/cup";
 import type { TeamsPerGroup } from "../lib/types";
 import MinutesInput from "../components/MinutesInput";
-
-const cairoToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
 export default function NewTournament() {
   const s = useSessionContext();
@@ -19,10 +18,20 @@ export default function NewTournament() {
   const [startTime, setStart] = useState("21:00");
   const [matchMinutes, setMinutes] = useState(20);
   const [size, setSize] = useState<8 | 10 | 12>(8);
+  // Starts as the club's last night was: same size and match length, unless something was already picked.
+  const last = useClubTournaments(s.membership?.clubId)?.[0];
+  const picked = useRef(false);
+  useEffect(() => {
+    if (!last || picked.current) return;
+    picked.current = true;
+    setSize(last.format === "cup12" ? 12 : last.teamsPerGroup === 5 ? 10 : 8);
+    setMinutes(last.matchMinutes);
+  }, [last]);
   const cup = size === 12;
   const n: TeamsPerGroup = size === 8 ? 4 : size === 10 ? 5 : 3;
   // The cup's first-to-6 matches run longer: 35 minutes unless the length was already changed.
   const pickSize = (k: 8 | 10 | 12) => {
+    picked.current = true;
     if (k === 12 && matchMinutes === 20) setMinutes(CUP_MINUTES);
     if (k !== 12 && cup && matchMinutes === CUP_MINUTES) setMinutes(20);
     setSize(k);
@@ -52,7 +61,7 @@ export default function NewTournament() {
           <label className="field"><span>Date</span><input id="tDate" type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></label>
           <label className="field"><span>Start time</span><input id="tStart" type="time" value={startTime} onChange={(e) => setStart(e.target.value)} required /></label>
           <label className="field"><span>Match length (minutes)</span>
-            <MinutesInput id="tMin" value={matchMinutes} onChange={setMinutes} />
+            <MinutesInput id="tMin" value={matchMinutes} onChange={(m) => { picked.current = true; setMinutes(m); }} />
           </label>
         </div>
         <div className="row">

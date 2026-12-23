@@ -3,10 +3,21 @@ import { Link, useParams } from "react-router-dom";
 import { UpLink } from "../nav";
 import { useSessionContext } from "../session";
 import { recalculate } from "../data/api";
-import { useAllPlayers, useClubNames, useOnline, useRatingsState } from "../data/hooks";
+import { useAllPlayers, useClubNames, useLastNight, useOnline, useRatingsState } from "../data/hooks";
 import { NEW_BADGE_UNDER, START_RATING, clubRanking } from "../lib/rating";
+import { useMe } from "../lib/me";
 import { shareLink } from "../lib/shareLink";
+import { nightDate } from "../lib/schedule";
 import { RecalcBanner } from "../components/tournament/RatingsBar";
+
+/** "▲ 12": points on the last night. */
+function Change({ by }: { by: number }) {
+  return (
+    <span className={`delta small${by > 0 ? " up" : by < 0 ? " down" : ""}`} aria-label={`${by > 0 ? "up" : by < 0 ? "down" : "no change"} ${by ? Math.abs(by) : ""} on the last night`}>
+      {by > 0 ? `▲ ${by}` : by < 0 ? `▼ ${-by}` : "="}
+    </span>
+  );
+}
 
 /** /rankings: pick a club. Each club has its own ranking. */
 export function RankingsPicker() {
@@ -44,6 +55,8 @@ export function ClubRankings() {
   const [toast, setToast] = useState<string | null>(null);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
   const ranked = useMemo(() => clubRanking(players ?? [], clubId), [players, clubId]);
+  const lastNight = useLastNight(clubId, players);
+  const me = useMe();
 
   const recalc = async () => {
     setBusy(true); setErr(null);
@@ -90,21 +103,26 @@ export function ClubRankings() {
         <div className="card">
           <ol className="rank-list">
             {ranked.map(({ p, s, place }) => (
-              <li key={p.id}>
+              <li key={p.id} className={p.id === me ? "me" : undefined}>
                 <Link className="rank-row" to={`/rankings/c/${club.id}/p/${p.id}`}>
                   <span className="rank-pos">{place}</span>
                   <span className="rank-who">
                     <span className="rank-name">{p.name}</span>
+                    {p.id === me && <span className="you">You</span>}
                     {s.ratedMatches < NEW_BADGE_UNDER && <span className="pill rank-new">NEW</span>}
                     <span className="muted small">{s.ratedMatches} {s.ratedMatches === 1 ? "match" : "matches"}</span>
                   </span>
-                  <span className="rank-rating">{Math.round(s.rating)}</span>
+                  <span className="rank-num">
+                    <span className="rank-rating">{Math.round(s.rating)}</span>
+                    {lastNight?.changes[p.id] !== undefined && <Change by={Math.round(lastNight.changes[p.id])} />}
+                  </span>
                 </Link>
               </li>
             ))}
           </ol>
         </div>
       )}
+      {lastNight && <p className="muted small">▲ and ▼ show the points won and lost on the last night, {nightDate(lastNight.date)}.</p>}
       <p className="muted small">
         Everyone starts at {START_RATING} at each club, and only this club's nights count. Ratings change after an organizer finalizes a night,
         by each team's share of the games compared with what the ratings expected. NEW means fewer than {NEW_BADGE_UNDER} rated matches here.

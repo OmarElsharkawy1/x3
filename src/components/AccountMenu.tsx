@@ -83,7 +83,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
 
   const photo = user.photoURL
     ? <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" />
-    : <span className="avatar" />;
+    : <span className="avatar">{(user.displayName || user.email || "").charAt(0).toUpperCase()}</span>;
 
   return (
     <div className="acct" ref={wrap}>
