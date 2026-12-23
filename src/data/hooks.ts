@@ -3,6 +3,8 @@ import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth"
 import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
+import { pairKey } from "../lib/makeTeams";
+import { withTimeout } from "../lib/timeout";
 import { forgetClubs, rememberClubs, rememberedClubs } from "../lib/myClubs";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import type { StoredEvent } from "../lib/rating";
@@ -372,4 +374,21 @@ export function useTeamsOnce(ids: string[]): Record<string, Team[]> {
     });
   }, [key]);
   return byId;
+}
+
+/** How many of the club's nights back "recent partners" goes. */
+export const RECENT_NIGHTS = 3;
+
+/** Who partnered whom on the club's last nights before this one (pairKey), to keep them apart in "Make teams". Empty when it can't be read in time. */
+export async function recentPartners(t: Pick<Tournament, "id" | "clubId" | "date">): Promise<Set<string>> {
+  const load = async () => {
+    const nights = await getDocs(query(collection(db, "tournaments"), where("clubId", "==", t.clubId), where("date", "<=", t.date), orderBy("date", "desc"), limit(RECENT_NIGHTS + 1)));
+    const ids = nights.docs.map((d) => d.id).filter((id) => id !== t.id).slice(0, RECENT_NIGHTS);
+    const teams = await Promise.all(ids.map((id) => getDocs(collection(db, "tournaments", id, "teams"))));
+    return new Set(teams.flatMap((s) => s.docs).flatMap((d) => {
+      const [a, b] = (d.data() as Team).playerIds ?? [];
+      return a && b ? [pairKey(a, b)] : [];
+    }));
+  };
+  return withTimeout(load(), 5_000).catch((e) => { console.error(e); return new Set<string>(); });
 }

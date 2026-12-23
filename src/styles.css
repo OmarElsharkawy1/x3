@@ -404,6 +404,8 @@ a.fin-night:hover { border-color: var(--muted); }
 .delta.down { color: var(--danger); }
 
 /* The night's players (Teams tab) */
+.make { display: grid; gap: 8px; justify-items: start; }
+.make p { margin: 0; }
 .night-players { display: grid; gap: 10px; }
 .night-players h2 { margin: 0; }
 .paste { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }

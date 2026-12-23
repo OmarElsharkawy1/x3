@@ -1,6 +1,9 @@
 import { useMemo, useState } from "react";
 import { addEntry, addPlayer, clearScores, resetTeams, saveTeamPlayers, setFormat } from "../../data/api";
-import { useAllPlayers, useOnline } from "../../data/hooks";
+import { recentPartners, RECENT_NIGHTS, useAllPlayers, useClubNames, useOnline } from "../../data/hooks";
+import { makeTeams, type MadeTeams } from "../../lib/makeTeams";
+import { neededPlayers } from "../../lib/nightPlayers";
+import { clubStanding, START_RATING } from "../../lib/rating";
 import { fromTeams, toPlayerIds, type SeatPlayers } from "../../lib/teamPlayers";
 import { isTypedNight } from "../../lib/nightPlayers";
 import type { Entry, GroupId, Match, Team, TeamsPerGroup, Tournament } from "../../lib/types";
@@ -48,7 +51,28 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
   const seat5Players = teams.some((x) => x.slot === 5 && (x.playerIds?.length ?? 0) > 0);
   const losesPlayers = (k: TeamsPerGroup) => k === 4 && seat5Players;
 
+  const [made, setMade] = useState<(MadeTeams & { left: number }) | null>(null);
+  const [making, setMaking] = useState(false);
+  const places = neededPlayers(t);
+  const tooMany = lists.night.length - places;
+  // Not once scores are in: they'd stay with teams of other people.
+  const canMake = !typed && !locked && !anyScores && lists.night.length >= 4;
+  const make = async () => {
+    setMaking(true);
+    const recent = await recentPartners(t);
+    const rated = lists.night.map((p) => ({ id: p.id, rating: clubStanding(p, t.clubId)?.rating ?? START_RATING }));
+    const r = makeTeams(rated, groups, n, recent);
+    setMade({ ...r, left: places - rated.length });
+    setSeats((prev) => ({ ...prev, ...r.seats }));
+    setHints({});
+    setEditing(true);
+    setMaking(false);
+  };
+  const club = useClubNames()?.find((c) => c.id === t.clubId)?.name ?? "the club";
+  const nameOf = (id: string) => clubPlayers?.find((p) => p.id === id)?.name ?? "";
+
   const openEdit = () => {
+    setMade(null);
     setSeats(fromTeams(teams));
     setHints(Object.fromEntries(teams.filter((x) => x.name && !x.playerIds?.length).map((x) => [x.id, x.name])));
     setEditing(true);
@@ -80,6 +104,27 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
           {!editing && <button className="btn" onClick={openEdit}>Edit teams</button>}
         </div>
       </div>
+      {canMake && (
+        <div className="make">
+          <button type="button" className={(made && editing) || teams.some((x) => x.playerIds?.length) ? "btn" : "btn primary"} disabled={making || tooMany > 0} onClick={() => void make()}>
+            {making ? "Making teams…" : made && editing ? "Make different teams" : "Make balanced teams"}
+          </button>
+          <p className="muted small" role="status">
+            {tooMany > 0
+              ? `${lists.night.length} players on the list and ${places} places. Take ${tooMany} off the list first.`
+              : made && editing
+                ? <>
+                    Balanced by {club}'s rankings: every team averages {Math.round(made.low)} to {Math.round(made.high)}.{" "}
+                    {made.repeats.length
+                      ? `${made.repeats.map(([a, b]) => `${nameOf(a)} and ${nameOf(b)}`).join("; ")} were partners recently.`
+                      : `Nobody has a partner from the last ${RECENT_NIGHTS} nights.`}{" "}
+                    {made.left > 0 && `${made.left} place${made.left === 1 ? " is" : "s are"} still empty. `}
+                    Change anyone you like, then save.
+                  </>
+                : "Pairs strong players with weaker ones, evens out the groups and splits up recent partners. You check them before saving."}
+          </p>
+        </div>
+      )}
       {confirm === "format" && (
         <div className="confirm">Switch to {wantN * 2} teams? This {[
             anyScores && "clears all scores",
