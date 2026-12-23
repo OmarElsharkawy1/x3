@@ -1,21 +1,24 @@
-import { useRef } from "react";
+import { lazy, Suspense, useRef } from "react";
 import { Link, Route, Routes, useLocation } from "react-router-dom";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useOnline, useSession } from "./data/hooks";
 import { SessionContext } from "./session";
 import { firebaseConfigured, usingEmulators } from "./firebase";
 import Home from "./pages/Home";
-import NewTournament from "./pages/NewTournament";
 import TournamentPage from "./pages/TournamentPage";
-import Admins from "./pages/Admins";
-import Players from "./pages/Players";
-import Finances from "./pages/Finances";
 import { ClubRankings, RankingsPicker } from "./pages/Rankings";
 import PlayerHistory, { OldPlayerLink } from "./pages/PlayerHistory";
+import ErrorBoundary from "./components/ErrorBoundary";
 import InstallHint from "./components/InstallHint";
 import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
 import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
 import { BackButton, UpLink, useTrail } from "./nav";
+
+// Organizer screens load when opened, so players following a link don't download them. (Installed, all of it is offline.)
+const NewTournament = lazy(() => import("./pages/NewTournament"));
+const Admins = lazy(() => import("./pages/Admins"));
+const Players = lazy(() => import("./pages/Players"));
+const Finances = lazy(() => import("./pages/Finances"));
 
 export default function App() {
   const session = useSession();
@@ -67,6 +70,8 @@ export default function App() {
         )}
         {!online && <div className="banner warn">You're offline. Scores you enter are saved on this phone and sync when you're back online.</div>}
         <InstallHint />
+        <ErrorBoundary resetKey={pathname}>
+        <Suspense fallback={<div className="center muted">Loading…</div>}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/new" element={<NewTournament />} />
@@ -80,6 +85,8 @@ export default function App() {
           <Route path="/t/:id" element={<TournamentPage />} />
           <Route path="*" element={<div className="center"><div className="welcome"><h2>Page not found</h2><UpLink className="btn" to="/">Go home</UpLink></div></div>} />
         </Routes>
+        </Suspense>
+        </ErrorBoundary>
       </main>
       {needRefresh && (
         <div className="toast" role="status">

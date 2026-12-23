@@ -4,6 +4,17 @@ import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
+  // Libraries in their own files: they rarely change, so an update to the app downloads only the app's own small part.
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: (id: string) =>
+          /node_modules\/(@firebase|firebase|idb)\//.test(id) ? "firebase"
+          : /node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id) ? "react"
+          : undefined,
+      },
+    },
+  },
   plugins: [
     react(),
     VitePWA({

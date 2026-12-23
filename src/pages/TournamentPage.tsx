@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { lazy, Suspense, useMemo, useRef } from "react";
 import { useParams } from "react-router-dom";
 import { UpLink } from "../nav";
 import { useSessionContext } from "../session";
@@ -15,8 +15,9 @@ import TeamSchedule from "../components/tournament/TeamSchedule";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
 import NightPlayers from "../components/tournament/NightPlayers";
 import { teamName, type Labels } from "../components/tournament/shared";
-import MoneyTab from "./MoneyTab";
 import CupPage from "./CupPage";
+
+const MoneyTab = lazy(() => import("./MoneyTab"));
 
 export default function TournamentPage() {
   const { id } = useParams();
@@ -58,7 +59,7 @@ export default function TournamentPage() {
         {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} isAdmin={isAdmin} uid={uid} />}
         {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
         {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} entries={data.entries} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
-        {tab === "money" && <MoneyTab t={t} teams={data.teams} players={teamPlayers.players} entries={data.entries} />}
+        {tab === "money" && <Suspense fallback={<div className="muted">Loading…</div>}><MoneyTab t={t} teams={data.teams} players={teamPlayers.players} entries={data.entries} /></Suspense>}
       </>}
     </Frame>
   );

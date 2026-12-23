@@ -1,4 +1,4 @@
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useMemo, type ReactNode } from "react";
 import { CUP_GROUPS, CUP_QF, cupBracket, cupEndTime, cupScoreError, type CupBracket } from "../lib/cup";
 import { ROUNDS, slotTime } from "../lib/schedule";
 import { groupDone, standings } from "../lib/standings";
@@ -12,7 +12,8 @@ import TeamSchedule from "../components/tournament/TeamSchedule";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
 import NightPlayers from "../components/tournament/NightPlayers";
 import { GROUP_COLOR, teamName, type Labels } from "../components/tournament/shared";
-import MoneyTab from "./MoneyTab";
+
+const MoneyTab = lazy(() => import("./MoneyTab"));
 
 type Props = { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; uid: string };
 
@@ -35,7 +36,7 @@ export default function CupPage({ players, entries, canMoney, signedIn, ...p }: 
             {p.isAdmin && <ClearScores t={p.t} matches={p.matches} flash={flash} />}
           </div>
         )}
-        {tab === "money" && <MoneyTab t={p.t} teams={p.teams} players={players} entries={entries} />}
+        {tab === "money" && <Suspense fallback={<div className="muted">Loading…</div>}><MoneyTab t={p.t} teams={p.teams} players={players} entries={entries} /></Suspense>}
       </>}
     </Frame>
   );

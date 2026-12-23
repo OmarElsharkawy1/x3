@@ -3,7 +3,6 @@ import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
 import { slotTime } from "../../lib/schedule";
 import { hasResult } from "../../lib/standings";
-import { renderScheduleImage, shareOrDownload } from "../../lib/exportImage";
 import { shareLink } from "../../lib/shareLink";
 import type { Match, Team, Tournament } from "../../lib/types";
 import type { Labels } from "./shared";
@@ -27,6 +26,7 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
   const exportImg = async () => {
     setBusyImg(true);
     try {
+      const { renderScheduleImage, shareOrDownload } = await import("../../lib/exportImage");
       const blob = await renderScheduleImage(t, teams, matches, labels);
       const r = await shareOrDownload(blob, `${t.name.replace(/[^\w-]+/g, "-")}-schedule.png`);
       if (r === "downloaded") flash("Image saved");

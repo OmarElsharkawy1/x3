@@ -1,4 +1,9 @@
 /* X3 Padel — brand: deep navy, gold, off-white (SRS 6.2). */
+
+/* In the app itself, so they show offline and nothing is asked of Google. Other scripts (Arabic) use the phone's fonts. */
+@font-face { font-family: Inter; src: url("./assets/fonts/inter.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: Montserrat; src: url("./assets/fonts/montserrat.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
 :root {
   --navy: #0B1426;
   --gold: #D4AF5A;
