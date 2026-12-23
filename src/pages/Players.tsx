@@ -168,7 +168,7 @@ export default function Players() {
                       onChange={(e) => { setRenaming({ ...renaming, nick: e.target.value }); setRowMsg(null); }} />
                   </label>
                   <div className="muted small">Shows on the schedule in place of “{shortName(p.name)}”</div>
-                  <SideChoice value={renaming.side} clear onChange={(side) => setRenaming({ ...renaming, side })} />
+                  <SideChoice label="Side they play" value={renaming.side} clear onChange={(side) => setRenaming({ ...renaming, side })} />
                   <GenderChoice value={renaming.gender} clear onChange={(gender) => setRenaming({ ...renaming, gender })} />
                   <div className="muted small">Only organizers and the player see male or female.</div>
                   <div className="row">

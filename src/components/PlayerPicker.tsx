@@ -101,7 +101,7 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
           } else if (e.key === "Escape") setOpen(false);
         }} />
       {showList && (
-        <div className="opts" role="listbox" aria-label={`Players matching ${text.trim()}`}>
+        <div className="opts" role="group" aria-label={`Players matching ${text.trim()}`}>
           {o.matches.map(option)}
           {o.others.length > 0 && <div className="opthead label">Add to tonight's list</div>}
           {o.others.map(option)}

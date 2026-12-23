@@ -20,4 +20,4 @@ export default function Choice<T extends string>({ label, options, value, onChan
 }
 
 export const GenderChoice = (p: { value: Gender | null; onChange: (v: Gender | null) => void; clear?: boolean }) => <Choice label="Male or female" options={GENDER_NAMES} {...p} />;
-export const SideChoice = (p: { value: Side | null; onChange: (v: Side | null) => void; clear?: boolean }) => <Choice label="Side you play" options={SIDE_NAMES} {...p} />;
+export const SideChoice = (p: { value: Side | null; onChange: (v: Side | null) => void; clear?: boolean; label?: string }) => <Choice label="Side you play" options={SIDE_NAMES} {...p} />;

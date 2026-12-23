@@ -42,7 +42,7 @@ export default function SignUpForm({ user, account, tid, submit, onSent, onError
           taken={new Map((players ?? []).filter((p) => p.uid && p.uid !== user.uid).map((p) => [p.id, "has an account"]))} takenLabel={(x) => x} online={online}
           onChange={(id) => { if (!isNew(id)) setWho({ id, name: null }); }}
           onAdd={async (name) => { const p = await newPlayer(name); setWho({ id: null, name: p.name }); return p; }} />
-        {!who.id && !who.name && <span className="muted small">Played with us before? Pick your name, and your matches and ranking come with it.</span>}
+        {!who.id && !who.name && <div className="muted small">Played with us before? Pick your name, and your matches and ranking come with it.</div>}
       </div>
       <GenderChoice value={gender} onChange={setGender} />
       <SideChoice value={side} onChange={setSide} />

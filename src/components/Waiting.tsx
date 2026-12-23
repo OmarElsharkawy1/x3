@@ -10,7 +10,7 @@ export default function Waiting({ nights }: { nights: Tournament[] }) {
   const accounts = useWaitingAccounts(confirmed);
   return <>
     {Boolean(accounts?.length) && (
-      <Link className="card golink" to="/players"><Icon name="alert" /><span>{accounts!.length} new {accounts!.length === 1 ? "account" : "accounts"} to approve</span><Icon name="next" /></Link>
+      <Link className="card golink" to="/players"><Icon name="person" /><span>{accounts!.length} new {accounts!.length === 1 ? "account" : "accounts"} to approve</span><Icon name="next" /></Link>
     )}
     {confirmed && nights.map((t) => <Asked key={t.id} t={t} />)}
   </>;

@@ -39,7 +39,9 @@ players/{playerId}                  read: anyone · one list shared by every clu
   ratings: { [clubId]: { rating, ratedMatches } }   a player's numbers at each club where they have a rated match;
                                     each club starts everyone at 1000 and counts only its own nights; missing = none there
   ratedMatches                      the total across clubs, only so a player with rated matches can't be deleted
-  uid (null until accounts exist), createdBy, createdAt
+  uid                               the account linked to them (accounts/{uid}), or null; a linked player can't be deleted
+  side (optional)                   "right" | "left" | "both"; public. Set by any organizer, or by the player once linked
+  createdBy, createdAt
   editedInClub                      the club an admin last renamed from
   nickname (optional)               shown instead of the short form ("Awad" for Ahmed Awad); letters and digits with a letter,
                                     up to 15; the app keeps it unlike any other player's nickname, short form or name
@@ -55,6 +57,21 @@ players/{playerId}                  read: anyone · one list shared by every clu
     share, expected (4 decimals), teammateId, opponentIds [id, id]
     (the player is the parent document; it isn't stored)
     · recalculating from date D restores each player at each club to the before/nBefore of their first event there on or after D
+
+accounts/{uid}                      a player who signed up · read: themselves + any club's admins
+  displayName, email                from their Google account
+  status: "waiting" | "approved" | "refused"
+  playerId | name                   who they say they are: someone on the list, or a new full name (the other is null)
+  gender, side                      what they sent; on approval these move to the player and are deleted here
+  tid                               the night they signed up from, or null
+  askedAt, decidedBy, decidedAt
+  · the person creates it, and may change or delete it until it's approved; any club's admin approves or refuses
+  · approving links both ways in one batch (accounts/{uid}.playerId and players/{id}.uid); a new name also makes
+    the player and its name lock. Disconnecting deletes the account and sets the player's uid to null
+  · it never makes anyone an admin
+
+playerPrivate/{playerId}            read: any club's admins + the linked player
+  gender: "m" | "f"                 its own document, because rules are per document and players are public
 
 clubNames/{clubId}                  read: anyone · write: the club's owner
   name                              the club's name on its public ranking (clubs/{clubId} itself is admins only)
@@ -77,6 +94,7 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
                                     (4 groups of 3, first to 6 games); set at creation, never changed
   knockoutCourts: { sf1: 2, sf2: 3, final: 2 }
   status: "active" | "completed", createdBy, createdAt, updatedAt
+  registration: "open" | missing    players can ask to join (also needs: not finalized, no score yet, date not past)
   finalizedAt                       set = the night counts for the ratings; a finalized night can't be deleted
 
   tournaments/{tid}/teams/{A1..A5, B1..B5}      8/10-team nights
@@ -98,7 +116,16 @@ tournaments/{tid}                   read: anyone with the link · write: club ad
     paid (bool, public on purpose), clubId (the tournament's club), tid, addedBy, addedAt, updatedBy, updatedAt
     · one record per player (the id is the player id); everyone on a team is on it
     · Reset teams and deleting the tournament keep it; the money pages count Paid from it when a night has one
+    · the linked player may delete their own while it isn't paid, leaving a "left" application in the same batch
+      (the rules can't look through the teams, so "not once you're on a team" is the app's check)
     · old typed-name nights have none, and keep their Paid ticks in money/{tid}.paid
+
+  tournaments/{tid}/applications/{playerId}      asking for a place · read: the club's admins + the linked player
+    uid, clubId (the tournament's club), tid, askedAt, decidedBy, decidedAt
+    status: "applied" | "declined" | "left"
+    · created by the linked player while registration is open; they can take it back, and ask again after leaving, not after a decline
+    · confirming = adding the player to entries, which deletes this in the same batch; there's no "confirmed" status
+    · a full night's applications are its waiting list, oldest first; nobody moves up without an admin
 ```
 
 Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share Elo) when a night is finalized or the rankings are recalculated, and stored on the players, per club, with one event per match. Standings and the bracket are **calculated in the app** from the matches, never stored, so they can't disagree with the scores. Money totals, shares and the fund balance are calculated the same way from `money/{tid}` (`src/lib/money.ts`). Times are calculated from `startTime + slot × matchMinutes`.
@@ -109,7 +136,7 @@ Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share 
 |---|---|
 | Club membership, strikes, suspensions | `clubs/{cid}/members/{playerId}` + `/strikes` (per club) |
 | Seasons | `clubs/{cid}/seasons/{sid}` + `/results/{playerId}`; members get `seasonStartRating` |
-| Applications, payments | `tournaments/{tid}/applications`, `tournaments/{tid}/payments` |
+| Joining as a pair, payments | fields on `tournaments/{tid}/applications`, `tournaments/{tid}/payments` |
 | Badges | `clubs/{cid}/badgeTypes`, `clubs/{cid}/badges` (admin-only), counts on the player |
 | Inbox | `users/{uid}/notifications` |
 | Phone login | `users/{uid}/private/contact`, `phoneIndex/{e164}`, `otpSessions/{hash}` (Cloud Functions, Blaze plan) |

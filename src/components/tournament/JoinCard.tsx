@@ -19,7 +19,7 @@ const SignUpForm = lazy(() => import("../SignUpForm"));
 export default function JoinCard({ t, teams, matches, entries, flash }: {
   t: Tournament; teams: Team[]; matches: Match[]; entries: Entry[]; flash: (m: string) => void;
 }) {
-  const { user, account } = useSessionContext();
+  const { loading, user, account } = useSessionContext();
   const now = useNow();
   const online = useOnline();
   const [form, setForm] = useState(false);
@@ -28,7 +28,7 @@ export default function JoinCard({ t, teams, matches, entries, flash }: {
   const over = t.finalizedAt != null || t.date < nightToday(now) || matches.some((m) => m.score1 != null || m.score2 != null);
   const me = !over && account?.status === "approved" ? account.playerId : null;
   const application = useOne<Application>(me && `tournaments/${t.id}/applications/${me}`);
-  if (over) return null;
+  if (over || (loading && !me)) return null; // not known yet whether they're an organizer
 
   const step = joinStep({
     user: Boolean(user), account, open: isOpen(t, matches, now), application,

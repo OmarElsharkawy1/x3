@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { askDoc, askedFor, expect, goOffline, inDays, linkPlayer, list, patch, put, read, sealed, seedNight, signIn, signInAs, test } from "./fixtures";
+import { askDoc, askedFor, expect, goOffline, inDays, linkPlayer, list, patch, put, read, sealed, seedCup, seedNight, signIn, signInAs, test } from "./fixtures";
 
 const HODA = { email: "hoda@example.com", name: "Hoda N" }; // p7 on the list is Hoda Nabil
 const soon = inDays(2);
@@ -64,6 +64,10 @@ test("an approved player asks, is confirmed, gives up the place and asks again",
   await linkPlayer(uid, "p7");
   await join(hoda).getByRole("button", { name: "Join", exact: true }).click();
   await expect(join(hoda)).toContainText("You've asked to join");
+  // The teams are partly made, without them: the app knows who they are, so it doesn't ask.
+  await patch("tournaments/n1/teams/A1", { playerIds: ["p1", "p2"] });
+  await expect(hoda.locator(".match").first()).toContainText("Adam Nabil");
+  await expect(hoda.getByLabel("Pick your name")).toHaveCount(0);
   await expect.poll(() => request("p7")).toBe("applied");
   await join(hoda).getByRole("button", { name: "Take it back" }).click();
   await expect.poll(() => request("p7")).toBe(null);
@@ -280,6 +284,43 @@ test("sign up from Home: wait, fix it when it isn't approved, then their own pag
   await join(page).getByRole("button", { name: "Join", exact: true }).click();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByRole("link", { name: /Friday Padel/ })).toContainText("You asked to join");
+});
+
+test("an organizer signing in on a new phone isn't offered a place while the app finds out who they are", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await night();
+  await page.goto("/t/n1");
+  await expect(join(page).getByRole("button", { name: "Sign in to join" })).toBeVisible();
+  await page.evaluate(() => {
+    new MutationObserver(() => { if ([...document.querySelectorAll(".join button")].some((b) => b.textContent === "Join")) (window as any).offered = true; })
+      .observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await signInAs(page, { email: "omar@example.com", name: "Omar Test" });
+  await expect(page.getByRole("button", { name: "Edit details" })).toBeVisible();
+  await expect(join(page)).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).offered ?? false)).toBe(false);
+});
+
+test("closing registration doesn't lose the people already waiting", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await night({ open: false });
+  await linkPlayer("u8", "p20");
+  await askedFor("n1", "p20", "u8");
+  await signIn(page);
+  await page.getByRole("link", { name: "1 player asked to join Friday Padel" }).click();
+  await expect(registration(page)).toContainText("Closed");
+  await registration(page).getByRole("button", { name: "Confirm Karim Samir" }).click();
+  await expect(page.locator(".np-list")).toContainText("Karim Samir");
+});
+
+test("the 12-team cup takes registrations the same way", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedCup("c1", soon);
+  await signIn(page);
+  await page.goto("/t/c1#teams");
+  await registration(page).getByRole("button", { name: "Open registration" }).click();
+  await expect(registration(page)).toContainText("The list is full"); // 24 of 24
+  await expect.poll(async () => (await read("tournaments/c1")).registration).toBe("open");
 });
 
 test("with no signal, nobody is told to sign up when the phone just doesn't know them", async ({ page, context, omar }) => {

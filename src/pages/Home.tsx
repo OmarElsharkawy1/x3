@@ -62,7 +62,7 @@ function Dashboard() {
           {canMoney && <Link className="act" to="/finances"><Icon name="wallet" />Finances</Link>}
         </div>
       </PageHead>
-      <Suspense><Waiting nights={nights.filter((t) => t.date >= today && t.registration === "open")} /></Suspense>
+      <Suspense><Waiting nights={nights.filter((t) => t.date >= today)} /></Suspense>
       {list === null && <Loading what="tournaments" />}
       {list?.length === 0 && (
         <div className="card empty">

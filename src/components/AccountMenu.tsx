@@ -120,7 +120,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
               </div>
             </div>
           )}
-          <Link className="acct-link" to="/me"><Icon name="racket" />Your player profile</Link>
+          <Link className="acct-link" to="/me"><Icon name="person" />Your player profile</Link>
           <div className="acct-sec">
             <div className="acct-label" id="acct-appearance">Appearance</div>
             <div className="seg" role="group" aria-labelledby="acct-appearance">

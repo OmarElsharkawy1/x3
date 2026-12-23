@@ -7,6 +7,7 @@ import { clubStanding } from "../../lib/rating";
 import { slotTime } from "../../lib/schedule";
 import type { Match, Player, Team, Tournament } from "../../lib/types";
 import { useNow } from "../../lib/useNow";
+import { useSessionContext } from "../../session";
 import Icon from "../Icon";
 import type { Labels } from "./shared";
 import TeamShort from "./TeamShort";
@@ -22,6 +23,7 @@ export default function MyMatches({ t, teams, matches, labels, players }: {
   t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; players: Map<string, Player>;
 }) {
   const me = useMe();
+  const { account } = useSessionContext();
   const clock = useNow();
   const change = useNightChange(t, me);
   const [open, setOpen] = useState(false);
@@ -31,6 +33,7 @@ export default function MyMatches({ t, teams, matches, labels, players }: {
   if (!tonight.length) return null;
 
   if (!mine) {
+    if (account?.status === "approved") return null; // we know who they are, and they aren't on a team
     return (
       <label className="card me-pick">
         <span>Playing? Find your matches</span>

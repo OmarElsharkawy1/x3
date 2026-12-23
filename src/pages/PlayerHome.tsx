@@ -96,7 +96,7 @@ function Mine({ playerId }: { playerId: string }) {
   return <>
     <PageHead eyebrow="Player" title={player?.name ?? "Unknown player"}>
       <div className="acts">
-        <Link className="act" to={club ? `/rankings/c/${club}/p/${playerId}` : "/rankings"}><Icon name="racket" />Your matches</Link>
+        {club && <Link className="act" to={`/rankings/c/${club}/p/${playerId}`}><Icon name="racket" />Your matches</Link>}
         <Link className="act" to={club ? `/rankings/c/${club}` : "/rankings"}><Icon name="ranking" />Rankings</Link>
       </div>
     </PageHead>

@@ -4,6 +4,7 @@ A web app for running friendly padel tournaments: 8 or 10 teams in two groups, o
 
 - **Admins** sign in with Google, fill the night's list (or paste it from WhatsApp), make balanced teams, and log scores.
 - **Anyone with a tournament link** (`/t/<id>`) watches scores live, read-only, with no account, and can pick their name to see their own matches.
+- **Players** can sign in too: they say who they are once, an organizer approves it, and then they ask to join a night from its link. An organizer confirms everyone.
 - **Rankings** (`/rankings`) are public: one per club, updated when an admin finalizes a night.
 - Installable on Android and iPhone (Add to Home Screen). Data lives in Firestore, so it never disappears when a phone clears its storage. Scores entered offline sync when the connection returns.
 
@@ -92,8 +93,8 @@ docs/DATA_MODEL.md     the collections, and how they grow into the full SRS mode
 
 ## Rules in one paragraph
 
-Tournaments, teams and matches are readable by anyone (that's what makes share links work). Only admins of the tournament's club can create or change them. A club's admin list and invites are visible only to its admins. Admins are added through email invites; the invited person accepts by signing in with that email.
+Tournaments, teams and matches are readable by anyone (that's what makes share links work). Only admins of the tournament's club can create or change them. A club's admin list and invites are visible only to its admins. Admins are added through email invites; the invited person accepts by signing in with that email. Anyone else who signs in is a player: that never lets them change a tournament. Organizers see a player's email and whether they're male or female; the public doesn't.
 
 ## Not in this version (planned, see the SRS)
 
-Player accounts and applications, online payments, seasons, badges, strikes, notifications. The data model is built so these are added as new collections without migrating anything.
+Joining as a pair, notifications, online payments, seasons, badges, strikes, notifications. The data model is built so these are added as new collections without migrating anything.

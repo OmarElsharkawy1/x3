@@ -299,6 +299,7 @@ input[type="checkbox"]:disabled { opacity: .5; }
 .seg button { border: 0; background: transparent; padding: 0 12px; min-height: 44px; border-radius: 11px; font-size: 14px; font-weight: 600; cursor: pointer; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .seg.wide { display: flex; max-width: 320px; }
 .seg.wide button { flex: 1; }
+.field > .seg.wide { max-width: none; }
 .seg button[aria-pressed="true"] { background: var(--sel); color: var(--on-sel); }
 
 /* Choices that say what each one means */

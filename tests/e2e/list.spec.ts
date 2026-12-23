@@ -109,7 +109,7 @@ test("a player box doesn't offer someone as new before the player list has arriv
   await context.route(/127\.0\.0\.1:8080/, async (r) => { await new Promise((ok) => setTimeout(ok, 300)); await r.continue().catch(() => {}); });
   await page.goto("/t/n1#teams");
   await page.getByRole("textbox", { name: "Add a player" }).fill("Karim Samir"); // p20, not on this night
-  const options = page.getByRole("listbox");
+  const options = page.getByRole("group", { name: /^Players matching/ });
   await expect(options).toContainText("Loading the player list…");
   await expect(options.getByText("as a new player")).toHaveCount(0);
   await expect(options.getByRole("button", { name: "Karim Samir" })).toBeVisible();
