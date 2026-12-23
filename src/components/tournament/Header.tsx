@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
-import { slotTime } from "../../lib/schedule";
+import { nightDate, slotTime } from "../../lib/schedule";
 import { hasResult } from "../../lib/standings";
 import { shareLink } from "../../lib/shareLink";
 import type { Match, Team, Tournament } from "../../lib/types";
@@ -19,7 +19,7 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
   const [busyImg, setBusyImg] = useState(false);
   const played = matches.filter(hasResult).length;
   const total = matches.length || 1;
-  const dateStr = new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const dateStr = nightDate(t.date);
 
   const share = () => shareLink(`${location.origin}/t/${t.id}`, t.name, `${t.name} – live scores`, flash);
 

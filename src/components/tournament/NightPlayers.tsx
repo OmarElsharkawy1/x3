@@ -3,7 +3,10 @@ import { addEntry, addPlayerToNight, removeEntry, setEntryPaid } from "../../dat
 import { useAllPlayers, useOnline } from "../../data/hooks";
 import { isTypedNight, neededPlayers, nightRows, type NightRow } from "../../lib/nightPlayers";
 import type { Entry, Team, Tournament } from "../../lib/types";
+import { listText } from "../../lib/pasteList";
+import { shareText } from "../../lib/shareLink";
 import PlayerPicker from "../PlayerPicker";
+import PasteList from "./PasteList";
 
 /**
  * The night's players, at the top of the Teams tab: everyone sees the names, who has
@@ -15,9 +18,11 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
   const all = useAllPlayers();
   const online = useOnline();
   const [asking, setAsking] = useState<string | null>(null); // the row whose ✕ was tapped
+  const [pasting, setPasting] = useState(false);
   const names = useMemo(() => new Map((all ?? []).map((p) => [p.id, p.name])), [all]);
   const rows = useMemo(() => nightRows(entries, names, teams, t.teamsPerGroup), [entries, names, teams, t.teamsPerGroup]);
   const onList = useMemo(() => new Map(entries.map((e) => [e.id, "on the list"])), [entries]);
+  const ids = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
   if (isTypedNight(teams, t.teamsPerGroup, entries)) return null;
 
   const need = neededPlayers(t);
@@ -39,6 +44,14 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
         <PlayerPicker inputId="night-add" label="Add a player" value={null} players={all ?? []} taken={onList}
           takenLabel={(s) => s} online={online} onChange={add} onAdd={(name) => addPlayerToNight(t, uid, name)} />
       )}
+      {isAdmin && !pasting && (
+        <div className="row">
+          <button type="button" className="btn sm" disabled={!all} onClick={() => setPasting(true)}>Paste a list</button>
+          {rows.length > 0 && <button type="button" className="btn sm" disabled={!all}
+            onClick={() => void shareText(listText(t, rows, `${location.origin}/t/${t.id}`), flash)}>Share list</button>}
+        </div>
+      )}
+      {isAdmin && pasting && all && <PasteList t={t} uid={uid} all={all} onList={ids} online={online} flash={flash} onClose={() => setPasting(false)} />}
       {all && rows.length === 0 && <p className="muted">No players yet.</p>}
       {all && rows.length > 0 && (
         <ul className="np-list">

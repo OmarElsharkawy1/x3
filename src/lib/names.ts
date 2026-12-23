@@ -81,7 +81,7 @@ const MAX_MATCHES = 6;
 const MAX_SIMILAR = 3;
 
 /** Keys of each word, so "Karim Omar" can be found from "omar". */
-const wordKeys = (name: string) => name.split(" ").map(nameKey).filter(Boolean);
+export const wordKeys = (name: string) => name.split(" ").map(nameKey).filter(Boolean);
 
 /** 0: the name starts with it; 1: a later word starts with it; 2: it's inside a word; -1: no match. */
 function rank(p: Player, key: string): number {
@@ -104,7 +104,7 @@ function editDistance(a: string, b: string): number {
 }
 
 /** Close to the typed name: a spelling within 2 edits, or the same first and last word. */
-function isSimilar(p: Player, key: string, typedWords: string[]): boolean {
+export function isSimilar(p: Player, key: string, typedWords: string[]): boolean {
   if (editDistance(p.nameKey, key) <= 2) return true;
   const words = wordKeys(p.name);
   return typedWords.length >= 2 && words.length >= 2

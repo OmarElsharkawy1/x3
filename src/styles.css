@@ -161,7 +161,7 @@ h1, h2, h3 { font-family: var(--display); margin: 0; text-wrap: balance; }
 /* Forms */
 .field { display: grid; gap: 6px; }
 .field > span { font-size: 13px; font-weight: 600; color: var(--muted); }
-input[type=text], input[type=email], input[type=date], input[type=time], input[type=number], select {
+input[type=text], input[type=email], input[type=date], input[type=time], input[type=number], select, textarea {
   width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px;
   border: 1px solid var(--line); background: var(--bg); color: var(--fg);
 }
@@ -406,6 +406,14 @@ a.fin-night:hover { border-color: var(--muted); }
 /* The night's players (Teams tab) */
 .night-players { display: grid; gap: 10px; }
 .night-players h2 { margin: 0; }
+.paste { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.paste p { margin: 0; }
+.paste label { font-weight: 600; font-size: 14px; }
+.paste textarea { width: 100%; resize: vertical; line-height: 1.5; }
+.paste-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 44px; align-items: center; gap: 8px; }
+.paste-typed { font-weight: 600; overflow-wrap: anywhere; }
+.paste-row select { min-width: 0; width: 100%; }
+.paste-row .error { grid-column: 1 / -1; }
 .np-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .np-list > li { border-top: 1px solid var(--line); display: grid; gap: 6px; padding: 4px 0; }
 .np-list > li:first-child { border-top: 0; }

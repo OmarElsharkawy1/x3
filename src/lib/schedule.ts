@@ -90,3 +90,7 @@ export function restingSlot(n: TeamsPerGroup, round: number): number | null {
   const r = ROUNDS[n][round]?.rest;
   return r == null ? null : r + 1;
 }
+
+/** "Thursday 24 December". */
+export const nightDate = (date: string) =>
+  new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
