@@ -43,9 +43,65 @@ service cloud.firestore {
         && d.nickname.matches("^[A-Za-z0-9 .'-]+$") && d.nickname.matches(".*[A-Za-z].*"));
     }
 
+    // Which side of the court they play. (Male or female is private: playerPrivate.)
+    function validSide(d) { return !("side" in d) || d.side in ["right", "left", "both"]; }
+    // The signed-in person is this player: an organizer linked their account to it.
+    function linkedTo(playerId) {
+      return signedIn() && get(/databases/$(database)/documents/players/$(playerId)).data.get("uid", null) == request.auth.uid;
+    }
+    // After this write, account `uid` is approved as this player.
+    function accountIs(uid, playerId) {
+      let a = getAfter(/databases/$(database)/documents/accounts/$(uid)).data;
+      return a.status == "approved" && a.playerId == playerId;
+    }
+
     // Each person can read and write only their own user record.
     match /users/{uid} {
       allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Someone who signed up, and the player they are once an organizer approves (any club's: the player list is
+    // shared). It never makes anyone an organizer. One account per player and one player per account: the two
+    // records change together or not at all.
+    match /accounts/{uid} {
+      function mine() { return signedIn() && request.auth.uid == uid; }
+      // The player they say they are, still free; or a new name.
+      function namesSomeone(d) {
+        return d.playerId == null
+          ? d.name is string && d.name.size() >= 2 && d.name.size() <= 40 && d.name.matches("^[A-Za-z .'-]+$")
+          : d.name == null && get(/databases/$(database)/documents/players/$(d.playerId)).data.get("uid", null) == null;
+      }
+      function asks(d) {
+        return d.keys().hasOnly(["displayName", "email", "status", "playerId", "name", "gender", "side", "tid", "askedAt"])
+          && d.status == "waiting" && d.email == request.auth.token.email
+          && d.displayName is string && d.displayName.size() <= 100
+          && d.gender in ["m", "f"] && d.side in ["right", "left", "both"]
+          && (d.tid == null || (d.tid is string && d.tid.size() <= 40))
+          && d.askedAt == request.time && namesSomeone(d);
+      }
+      function changes() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+      allow read: if mine() || isAnyAdmin();
+      allow create: if mine() && asks(request.resource.data);
+      // Until it's approved they can change it and send it again.
+      allow update: if (mine() && resource.data.status != "approved" && asks(request.resource.data))
+        || (isAnyAdmin() && resource.data.status != "approved" && (
+          (request.resource.data.status == "refused" && changes().hasOnly(["status", "decidedBy", "decidedAt"]))
+          || (request.resource.data.status == "approved"
+              && changes().hasOnly(["status", "playerId", "name", "gender", "side", "decidedBy", "decidedAt"])
+              && playerAfter(request.resource.data.playerId).uid == uid)));
+      // An approved account goes only together with its link.
+      allow delete: if (mine() && resource.data.status != "approved")
+        || (isAnyAdmin() && (resource.data.status != "approved" || playerAfter(resource.data.playerId).uid != uid));
+    }
+
+    // Male or female: for organizers and that player only.
+    match /playerPrivate/{playerId} {
+      allow read: if isAnyAdmin() || linkedTo(playerId);
+      allow create, update: if (isAnyAdmin() || linkedTo(playerId))
+        && existsAfter(/databases/$(database)/documents/players/$(playerId))
+        && request.resource.data.keys().hasOnly(["gender"]) && request.resource.data.gender in ["m", "f"];
+      allow delete: if isAnyAdmin();
     }
 
     match /clubs/{clubId} {
@@ -142,26 +198,37 @@ service cloud.firestore {
       allow read: if true;
       // A new player has no club numbers yet. An app that hasn't updated still sends rating: 1000.
       allow create: if isAdmin(request.resource.data.clubId) && validName(request.resource.data)
-        && validNickname(request.resource.data)
+        && validNickname(request.resource.data) && validSide(request.resource.data)
         && request.resource.data.get("rating", 1000) == 1000 && !("ratings" in request.resource.data)
         && request.resource.data.ratedMatches == 0
-        && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid
+        && (request.resource.data.uid == null || accountIs(request.resource.data.uid, playerId))
+        && request.resource.data.createdBy == request.auth.uid
         && nameLockedBy(request.resource.data.nameKey, playerId);
       // Ratings: any club's admin, and only the club numbers and the total. There is no overall
       // rating any more, so an app that hasn't updated has its Finalize refused as a whole.
-      // A rename or a nickname: an admin of the club that added the player, or of the club the
-      // edit names, changing only the name and the nickname.
+      // A rename, a nickname or a side: an admin of the club that added the player, or of the club the
+      // edit names, changing only those.
+      // An account: any club's admin links one to a player who has none, or takes it off, together with
+      // the account's own record. The player themselves changes only their side.
       allow update: if (isAnyAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ratings", "ratedMatches"])
           && request.resource.data.ratings is map
           && request.resource.data.ratedMatches is int && request.resource.data.ratedMatches >= 0)
         || canEditPlayer(request.resource.data)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "nameKey", "editedInClub", "nickname"])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["name", "nameKey", "editedInClub", "nickname", "side"])
         && request.resource.data.clubId == resource.data.clubId && validName(request.resource.data)
-        && validNickname(request.resource.data)
+        && validNickname(request.resource.data) && validSide(request.resource.data)
         && (request.resource.data.nameKey == resource.data.nameKey
-            || nameLockedBy(request.resource.data.nameKey, playerId));
-      allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0;
+            || nameLockedBy(request.resource.data.nameKey, playerId))
+        || isAnyAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["uid", "side"]) && validSide(request.resource.data)
+        && ((resource.data.get("uid", null) == null && accountIs(request.resource.data.uid, playerId))
+            || (request.resource.data.uid == null
+                && !existsAfter(/databases/$(database)/documents/accounts/$(resource.data.uid))))
+        || signedIn() && resource.data.get("uid", null) == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["side"]) && validSide(request.resource.data);
+      // Not while someone's account is this player.
+      allow delete: if isAdmin(resource.data.clubId) && resource.data.ratedMatches == 0 && resource.data.get("uid", null) == null;
 
       // One per player per rated match (src/lib/rating.ts). Public, like the rankings.
       match /ratingEvents/{eventId} {
@@ -208,7 +275,8 @@ service cloud.firestore {
       allow update: if isAdmin(resource.data.clubId)
                     && request.resource.data.clubId == resource.data.clubId
                     && validFormat(request.resource.data)
-                    && request.resource.data.get("format", "") == resource.data.get("format", "");
+                    && request.resource.data.get("format", "") == resource.data.get("format", "")
+                    && request.resource.data.get("registration", "open") == "open";
       // A finalized night counts for the ratings: undo finalize before deleting it.
       allow delete: if isAdmin(resource.data.clubId) && !("finalizedAt" in resource.data);
 
@@ -226,8 +294,9 @@ service cloud.firestore {
       }
       match /entries/{playerId} {
         allow read: if true;
+        // After this write: approving someone new can add them to the night in the same step.
         allow create: if nightAdmin()
-                      && exists(/databases/$(database)/documents/players/$(playerId))
+                      && existsAfter(/databases/$(database)/documents/players/$(playerId))
                       && request.resource.data.keys().hasOnly(["paid", "clubId", "tid", "addedBy", "addedAt"])
                       && request.resource.data.paid is bool
                       && request.resource.data.clubId == getAfter(/databases/$(database)/documents/tournaments/$(tid)).data.clubId
@@ -236,7 +305,38 @@ service cloud.firestore {
         allow update: if nightAdmin()
                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["paid", "updatedBy", "updatedAt"])
                       && request.resource.data.paid is bool;
-        allow delete: if nightAdmin();
+        // An organizer; or the player, not paid, leaving a note that they left. (Being on a team is the app's check:
+        // looking through a night's teams here would take more look-ups than a rule may do.)
+        allow delete: if nightAdmin()
+          || (linkedTo(playerId) && resource.data.paid == false
+              && getAfter(/databases/$(database)/documents/tournaments/$(tid)/applications/$(playerId)).data.status == "left");
+      }
+      // Asking for a place. The night's organizers see every request, a player only their own. Confirming one is
+      // creating the entry above, so only an organizer can.
+      match /applications/{playerId} {
+        function onList() { return exists(/databases/$(database)/documents/tournaments/$(tid)/entries/$(playerId)); }
+        function onListAfter() { return existsAfter(/databases/$(database)/documents/tournaments/$(tid)/entries/$(playerId)); }
+        function shaped(d) {
+          return d.keys().hasOnly(["uid", "clubId", "tid", "status", "askedAt"]) && d.tid == tid && d.clubId == tournamentClub(tid);
+        }
+        // The player, at the server's time (it's the order of the queue): asking while registration is open, or leaving.
+        function byPlayer() {
+          let d = request.resource.data;
+          return linkedTo(playerId) && shaped(d) && d.uid == request.auth.uid && d.askedAt == request.time
+            && ((d.status == "applied" && !onList()
+                 && get(/databases/$(database)/documents/tournaments/$(tid)).data.get("registration", "") == "open")
+                || (d.status == "left" && onList() && !onListAfter()));
+        }
+        allow read: if isAdmin(tournamentClub(tid)) || linkedTo(playerId);
+        // An organizer approving an account keeps the place in the queue it asked for.
+        allow create: if byPlayer()
+          || (nightAdmin() && shaped(request.resource.data) && request.resource.data.status == "applied"
+              && request.resource.data.askedAt is timestamp && playerAfter(playerId).uid == request.resource.data.uid);
+        // Asking again after leaving. Someone declined can't.
+        allow update: if (resource.data.status == "left" && byPlayer())
+          || (nightAdmin() && request.resource.data.status == "declined"
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "decidedBy", "decidedAt"]));
+        allow delete: if nightAdmin() || (resource.data.status == "applied" && linkedTo(playerId));
       }
     }
   }

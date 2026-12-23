@@ -4,6 +4,10 @@ export type GroupId = "A" | "B" | "C" | "D";
 /** 4 or 5: two groups (8 or 10 teams). 3: the 12-team cup, four groups of 3. */
 export type TeamsPerGroup = 3 | 4 | 5;
 
+/** The side of the court a player plays. */
+export type Side = "right" | "left" | "both";
+export type Gender = "m" | "f";
+
 export interface Tournament {
   id: string;
   clubId: string;
@@ -17,6 +21,8 @@ export interface Tournament {
   format?: "cup12";
   knockoutCourts: { sf1: number; sf2: number; final: number };
   status: "active" | "completed";
+  /** Players may ask to join. Absent = closed. */
+  registration?: "open";
   /** Set when an admin finalizes the night: its matches count for the ratings, and it can't be reset or deleted. */
   finalizedAt?: unknown;
   createdBy: string;
@@ -44,9 +50,38 @@ export interface Player {
   /** Numbers per club: each club starts everyone at 1000 and counts only its own nights. */
   ratings?: Record<string, { rating: number; ratedMatches: number }>;
   ratedMatches: number; // total across clubs (a player with any rated match can't be deleted)
-  uid: string | null; // future: linked account
+  uid: string | null; // the account that is this player (accounts/{uid}), linked by an organizer
+  side?: Side; // missing = nobody has said. Male or female is private: playerPrivate/{id}
   createdBy: string;
   createdAt?: unknown;
+}
+
+/** accounts/{uid}: someone who signed up, and the player they are once an organizer approves. Only they and organizers read it. */
+export interface Account {
+  id: string; // the auth uid
+  displayName: string;
+  email: string;
+  status: "waiting" | "approved" | "refused";
+  playerId: string | null; // who they say they are; null = someone new, called `name`
+  name: string | null;
+  gender?: Gender; // both move to the player when approved
+  side?: Side;
+  tid: string | null; // the night whose link they signed up from
+  askedAt?: unknown;
+  decidedBy?: string;
+  decidedAt?: unknown;
+}
+
+/** tournaments/{tid}/applications/{playerId}: a player asking for a place. Confirming one makes an Entry and deletes it. */
+export interface Application {
+  id: string; // the player's id
+  uid: string;
+  clubId: string;
+  tid: string;
+  status: "applied" | "declined" | "left";
+  askedAt?: unknown; // the server's time, so it's the order of the queue
+  decidedBy?: string;
+  decidedAt?: unknown;
 }
 
 /** tournaments/{tid}/entries/{playerId}: one player on a night's list, with their Paid tick. Public. */

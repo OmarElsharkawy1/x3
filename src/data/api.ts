@@ -36,7 +36,7 @@ import { clubIdsOf } from "../lib/clubs";
 import { checkName, nameKey, nicknameFormatError, tidyName } from "../lib/names";
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { MoneyNight, MoneyRules } from "../lib/money";
-import type { Entry, Match, Player, Team, TeamsPerGroup, Tournament } from "../lib/types";
+import type { Account, Application, Entry, Gender, Match, Player, Side, Team, TeamsPerGroup, Tournament } from "../lib/types";
 import { eventId, replay, type Ratings, type StoredEvent } from "../lib/rating";
 
 /* ---------------- Auth ---------------- */
@@ -301,10 +301,12 @@ export async function addPlayer(clubId: string, uid: string, rawName: string): P
 
 /**
  * Renames a player, keeping their ID, history and rating, and frees the old name. Any club's admins can: `clubId` is
- * the club you're renaming in. When `rawNickname` is given it also sets their nickname ("" removes it), in one write. Without it the
- * nickname stays as it is. Uniqueness of a nickname is checked by the page (checkNickname), its format here and by the rules.
+ * the club you're renaming in. When `rawNickname` is given it also sets their nickname ("" removes it), and `details` the
+ * side they play and male or female (null removes one), in one write. What isn't given stays as it is.
+ * Uniqueness of a nickname is checked by the page (checkNickname), its format here and by the rules.
  */
-export async function renamePlayer(p: Player, rawName: string, clubId: string, rawNickname?: string): Promise<Player> {
+export async function renamePlayer(p: Player, rawName: string, clubId: string, rawNickname?: string,
+  details?: { side: Side | null; gender: Gender | null }): Promise<Player> {
   const name = validName(rawName);
   const key = nameKey(name);
   const ref = doc(db, "players", p.id);
@@ -322,18 +324,25 @@ export async function renamePlayer(p: Player, rawName: string, clubId: string, r
   const after = (q: Player): Player => {
     const out = { ...q, name };
     if (nickname) out.nickname = nickname; else delete out.nickname;
+    if (details?.side) out.side = details.side; else if (details) delete out.side;
     return out;
   };
+  const batch = writeBatch(db);
+  const more = { ...nick, ...(details && { side: details.side ?? deleteField() }) };
+  if (details) {
+    if (details.gender) batch.set(privateOf(p.id), { gender: details.gender });
+    else batch.delete(privateOf(p.id));
+  }
   if (key === p.nameKey) {
-    await updateDoc(ref, { name, editedInClub: clubId, ...nick });
+    batch.update(ref, { name, editedInClub: clubId, ...more });
+    await batch.commit();
     return after(p);
   }
   const lock = nameLock(key);
   await ensureFree(lock);
-  const batch = writeBatch(db);
   batch.delete(nameLock(p.nameKey));
   batch.set(lock, { playerId: p.id });
-  batch.update(ref, { name, nameKey: key, editedInClub: clubId, ...nick });
+  batch.update(ref, { name, nameKey: key, editedInClub: clubId, ...more });
   await commitWithLock(batch, lock);
   return after({ ...p, nameKey: key });
 }
@@ -349,7 +358,92 @@ export async function deletePlayer(p: Player): Promise<void> {
   }
   const batch = writeBatch(db);
   batch.delete(nameLock(p.nameKey));
+  batch.delete(privateOf(p.id));
   batch.delete(doc(db, "players", p.id));
+  await batch.commit();
+}
+
+/* ---------- Player accounts (accounts/{uid}) ---------- */
+
+/** Male or female, readable only by organizers and that player. */
+const privateOf = (playerId: string) => doc(db, "playerPrivate", playerId);
+const accountRef = (uid: string) => doc(db, "accounts", uid);
+
+/** Someone else's account is already that player. */
+export class PlayerHasAccountError extends Error {
+  constructor(public playerId: string) {
+    super("That player already has an account.");
+    this.name = "PlayerHasAccountError";
+  }
+}
+
+/**
+ * Signs up, or changes a request that hasn't been approved: who they say they are (a player on the list, or a new `name`),
+ * male or female, the side they play, and the night they came from. An organizer decides.
+ */
+export async function askForAccount(user: Pick<User, "uid" | "displayName" | "email">,
+  o: { playerId: string | null; name: string | null; gender: Gender; side: Side; tid: string | null }): Promise<void> {
+  await setDoc(accountRef(user.uid), {
+    displayName: (user.displayName ?? "").slice(0, 100), email: user.email ?? "", status: "waiting",
+    playerId: o.playerId, name: o.playerId ? null : validName(o.name ?? ""), gender: o.gender, side: o.side, tid: o.tid, askedAt: serverTimestamp(),
+  });
+}
+
+/** Takes the request back. */
+export const withdrawAccount = (uid: string): Promise<void> => deleteDoc(accountRef(uid));
+
+/**
+ * Makes an account a player, in one write: the player they asked for, `o.playerId` when the organizer knows better, or a new
+ * one on the shared list. With the `night` they came from: `add` puts them on its list, else they keep their place in its queue.
+ * Returns the player's id. Throws NameTakenError (a new name someone has) or PlayerHasAccountError.
+ */
+export async function approveAccount(a: Account, by: { uid: string; clubId: string }, o: { playerId?: string; night?: NightClub; add?: boolean } = {}): Promise<string> {
+  const batch = writeBatch(db);
+  const known = o.playerId ?? a.playerId;
+  const ref = known ? doc(db, "players", known) : doc(collection(db, "players"));
+  let lock: DocumentReference | null = null;
+  if (known) {
+    const p = await fromServer(getDocFromServer(ref));
+    if (p.data()?.uid) throw new PlayerHasAccountError(known);
+    batch.update(ref, { uid: a.id, ...(a.side && { side: a.side }) });
+  } else {
+    const name = validName(a.name ?? "");
+    const key = nameKey(name);
+    lock = nameLock(key);
+    await ensureFree(lock);
+    const player: Omit<Player, "id"> = { name, nameKey: key, clubId: by.clubId, ratedMatches: 0, uid: a.id, createdBy: by.uid, ...(a.side && { side: a.side }) };
+    batch.set(lock, { playerId: ref.id });
+    batch.set(ref, { ...player, createdAt: serverTimestamp() });
+  }
+  batch.update(accountRef(a.id), {
+    status: "approved", playerId: ref.id, name: null, gender: deleteField(), side: deleteField(), decidedBy: by.uid, decidedAt: serverTimestamp(),
+  });
+  if (a.gender) batch.set(privateOf(ref.id), { gender: a.gender });
+  if (o.night && o.add) addEntriesTo(batch, o.night, [ref.id], by.uid);
+  else if (o.night) batch.set(applicationRef(o.night.id, ref.id), { uid: a.id, clubId: o.night.clubId, tid: o.night.id, status: "applied", askedAt: a.askedAt });
+  if (lock) await commitWithLock(batch, lock);
+  else await batch.commit();
+  return ref.id;
+}
+
+/** Says no. They can fix what's wrong and send it again. */
+export const refuseAccount = (a: Pick<Account, "id">, uid: string): Promise<void> =>
+  updateDoc(accountRef(a.id), { status: "refused", decidedBy: uid, decidedAt: serverTimestamp() });
+
+/** Takes the account off a player, who stays on the list with their matches and ranking. The person can sign up again. */
+export async function disconnectAccount(p: Pick<Player, "id" | "uid">): Promise<void> {
+  if (!p.uid) return;
+  const batch = writeBatch(db);
+  batch.delete(accountRef(p.uid));
+  batch.update(doc(db, "players", p.id), { uid: null });
+  await batch.commit();
+}
+
+/** A player changes their own side, or male or female. */
+export async function saveDetails(playerId: string, o: { side?: Side; gender?: Gender }): Promise<void> {
+  const batch = writeBatch(db);
+  if (o.side) batch.update(doc(db, "players", playerId), { side: o.side });
+  if (o.gender) batch.set(privateOf(playerId), { gender: o.gender });
   await batch.commit();
 }
 
@@ -510,11 +604,13 @@ const newEntry = (t: NightClub, uid: string): Omit<Entry, "id"> => ({
   paid: false, clubId: t.clubId, tid: t.id, addedBy: uid, addedAt: serverTimestamp(),
 });
 
-/** Puts a player on the night's list, not paid. A player already on it keeps their record and Paid tick. */
+/** Puts a player on the night's list, not paid; that also answers their request. A player already on it keeps their record and Paid tick. */
 export async function addEntry(t: NightClub, playerId: string, uid: string): Promise<void> {
   const ref = entryRef(t.id, playerId);
   try {
-    await setDoc(ref, newEntry(t, uid));
+    const batch = writeBatch(db);
+    addEntriesTo(batch, t, [playerId], uid);
+    await batch.commit();
   } catch (e: any) {
     // The rules refuse overwriting a record; someone may have added them first.
     if (e?.code === "permission-denied" && (await getDoc(ref).catch(() => null))?.exists()) return;
@@ -524,7 +620,10 @@ export async function addEntry(t: NightClub, playerId: string, uid: string): Pro
 
 /** The same records, into a batch the caller commits. */
 export function addEntriesTo(batch: ReturnType<typeof writeBatch>, t: NightClub, playerIds: string[], uid: string): void {
-  playerIds.forEach((id) => batch.set(entryRef(t.id, id), newEntry(t, uid)));
+  playerIds.forEach((id) => {
+    batch.set(entryRef(t.id, id), newEntry(t, uid));
+    batch.delete(applicationRef(t.id, id));
+  });
 }
 
 /** Ticks or unticks Paid. One write with no read, so it queues offline. */
@@ -552,13 +651,43 @@ export async function addPlayerToNight(t: NightClub, uid: string, name: string):
   return p;
 }
 
-/** Deletes the night's teams, matches and the tournament. Its list (entries) stays, for the money records. */
+/* ---------- Asking for a place (tournaments/{tid}/applications/{playerId}) ---------- */
+
+const applicationRef = (tid: string, playerId: string) => doc(db, "tournaments", tid, "applications", playerId);
+const application = (t: NightClub, uid: string, status: Application["status"]) => ({ uid, clubId: t.clubId, tid: t.id, status, askedAt: serverTimestamp() });
+
+/** Opens or closes registration: whether players may ask to join. */
+export const setRegistration = (t: Pick<Tournament, "id">, open: boolean): Promise<void> =>
+  updateDoc(doc(db, "tournaments", t.id), { registration: open ? "open" : deleteField() });
+
+/** A player asks for a place. An organizer confirms it (addEntry). */
+export const applyToNight = (t: NightClub, playerId: string, uid: string): Promise<void> =>
+  setDoc(applicationRef(t.id, playerId), application(t, uid, "applied"));
+
+/** The player takes the request back before it's answered. */
+export const takeBackApplication = (t: Pick<Tournament, "id">, playerId: string): Promise<void> => deleteDoc(applicationRef(t.id, playerId));
+
+/** Not this time. The player can't ask again for this night; an organizer can still confirm them. */
+export const declineApplication = (t: Pick<Tournament, "id">, playerId: string, uid: string): Promise<void> =>
+  updateDoc(applicationRef(t.id, playerId), { status: "declined", decidedBy: uid, decidedAt: serverTimestamp() });
+
+/** A confirmed player who hasn't paid gives up their place. It leaves a note, so organizers see who dropped out. */
+export async function leaveNight(t: NightClub, playerId: string, uid: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.delete(entryRef(t.id, playerId));
+  batch.set(applicationRef(t.id, playerId), application(t, uid, "left"));
+  await batch.commit();
+}
+
+/** Deletes the night's teams, matches, requests and the tournament. Its list (entries) stays, for the money records. */
 export async function deleteTournament(tid: string) {
   const batch = writeBatch(db);
-  const [teams, matches] = await Promise.all([
+  const [teams, matches, asked] = await Promise.all([
     getDocs(collection(db, "tournaments", tid, "teams")),
     getDocs(collection(db, "tournaments", tid, "matches")),
+    getDocs(collection(db, "tournaments", tid, "applications")),
   ]);
+  asked.forEach((d) => batch.delete(d.ref));
   teams.forEach((d) => batch.delete(d.ref));
   matches.forEach((d) => batch.delete(d.ref));
   batch.delete(doc(db, "tournaments", tid));
