@@ -75,7 +75,7 @@ test("Home puts tonight first, then what's coming; a new night starts like the l
   await expect(page.getByRole("region", { name: "Tonight" }).locator("h3")).toHaveText(["new"]);
 
   await seedNight("later", { name: "Later", date: "2027-01-02" });
-  await page.getByRole("link", { name: "+ New tournament" }).click();
+  await page.getByRole("link", { name: "New tournament" }).click();
   await expect(page.getByRole("button", { name: "8 teams" })).toHaveAttribute("aria-pressed", "true"); // the latest night has 8
   await fitsWidth(page);
 });

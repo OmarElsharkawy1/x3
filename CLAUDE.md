@@ -19,7 +19,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - **Knockouts:** SF1 (1st A v 2nd B) on **court 2**, SF2 (1st B v 2nd A) on **court 3**, Final on **court 2**. The courts are stored on the tournament as `knockoutCourts`.
 - **12-team cup** (`format: "cup12"`, `src/lib/cup.ts`, `CupPage`): groups A–D of 3, each on its own court (A on court 1 … D on 4), 3 group rounds of 35-minute matches by default, **first to 6 games** (a score saves only as 6 v 0–5: "One team needs 6 games (6–0 to 6–5)."), no draws. The 3rd of each group goes out. Quarter-finals QF1 A1 v B2 (court 1), QF2 C1 v D2 (2), QF3 B1 v A2 (3), QF4 D1 v C2 (4); semis QF1/QF2 winners on court 2 and QF3/QF4 on court 3; final on court 2. Its size can't be switched. It has its own page built from the shared parts in `src/components/tournament/`, so a fix to the match card, tables or editor applies to both formats.
 - **Scoring:** games per match, entered by admins. Win 3, draw 1. Tie-breaks in order: points, game difference, games won, head-to-head, seat order. A knockout that ends level on games needs a **tiebreak winner** picked.
-- **Players:** **one list shared by every club** (Omar's decision: one source of truth; each club ranks them on its own nights), with names unique across all clubs, picked per team with suggestions; Players page for admins. Any club's admins add or rename; only the club that added a player can delete them.
+- **Players:** **one list shared by every club** (Omar's decision: one source of truth; each club ranks them on its own nights), with names unique across all clubs, picked per team with suggestions; Players page for admins (**Add player** at the top opens the form). Any club's admins add or rename; only the club that added a player can delete them.
   - Each team is two players, picked as you type (`PlayerPicker`) from the **night's player list** (below); someone on the shared list but not on tonight's list shows under "Add to tonight's list" and goes on it when picked. A name that isn't on the shared list can be added on the spot; the database refuses a duplicate. Old typed-name nights search the whole shared list.
   - Duplicates are judged by the name key: lower-case, only a–z and 0–9 ("Omar El-Sharkawy" = "omar elsharkawy").
   - Match cards show full names on two lines; everywhere else shows the short form "Omar E. & Mohamed H." (full names where two short forms would clash).
@@ -92,7 +92,7 @@ src/lib/cup.ts           the 12-team cup: CUP_GROUPS, CUP_SEATS, CUP_QF, buildCu
 src/lib/names.ts         tidyName(), nameKey(), checkName(), shortName(), nicknameFormatError(), checkNickname(), displayShort() (nickname or short form), pickerOptions() (suggestions, did you mean, add)
 src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, takenBy) and teamLabels() (full/short team names)
 src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), nightRows()
-src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), restingSlot()
+src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), timeRange(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
 src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts) + shareOrDownload()
 src/lib/theme.ts         System/Light/Dark choice (localStorage x3.theme); index.html's inline script applies it before paint
@@ -100,13 +100,13 @@ src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ 
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
                          clubStanding(), clubRanking(), mainClub()
 src/lib/shareLink.ts     shareLink(), shareText(): the share sheet, or copy
-src/lib/night.ts         the night as it's played: isFinished(), currentSlot(), liveSlot(), resolveMatches(), myNight()
+src/lib/night.ts         the night as it's played: isFinished(), currentSlot(), liveSlot(), resolveMatches(), myNight(), isOn() (Home's "On now")
 src/lib/pasteList.ts     parseList() (message → names, who's out or a reserve, skipped lines), matchName(), readList() (both, against the player list), listText() (back again)
 src/lib/makeTeams.ts     makeTeams() (balanced teams), pairKey()
 src/lib/playerStats.ts   playerStats(), ratingLine(), nightChanges()
 src/lib/myClubs.ts       the clubs remembered on this device, so the app opens for an organizer with no signal
 src/lib/quickSignInCheck.ts   caps Firebase's sign-in check at 3s while the app opens (it waits 30s on a signal that carries nothing)
-src/lib/me.ts, useNow.ts, useTitle.ts, staleChunk.ts   who you are on this phone; the clock; the page title; one reload after a release
+src/lib/me.ts, useNow.ts, useTitle.ts, useJustChanged.ts, staleChunk.ts   who you are on this phone; the clock; the page title; a value that just changed; one reload after a release
 src/lib/trail.ts         back navigation decisions: parentOf(), recordTrail(), backPlan(), upPlan()
 src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, listPayers/paidKeys (Paid from the list), totals, shares (rounding, losses), summarize, defaultFee
 src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches, money,
@@ -121,8 +121,9 @@ src/pages/               Home (sign-in, list), NewTournament, TournamentPage (8/
 src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Rounds: folding, On now),
                          GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
-                         MyMatches, Champions, PasteList
-src/components/          PlayerPicker (one player box), RatingChart (a player's rating, inline SVG), ErrorBoundary, TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
+                         MyMatches, Champions, PasteList, Knockouts (the list on the Standings tab)
+src/components/          PageHead (the navy band every screen starts with), Icon, Loading,
+                         PlayerPicker (one player box), RatingChart (a player's rating, inline SVG), ErrorBoundary, TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
 src/nav.tsx              back navigation: useTrail() (mounted in App), useNav() {back, up}, UpLink, SideLink (Players ↔ Admins), GoHome, BackButton
 src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
@@ -186,7 +187,12 @@ tournaments/{tid}/entries/{playerId}  public read; the night's list: paid (bool)
 
 - **Colors:** navy `#0B1426`, gold `#D4AF5A`, off-white `#F5F5F2`. Group A is blue and Group B is purple. Dark mode follows the system setting unless the admin picks Light or Dark in the account menu. Dark colors are keyed off `:root[data-theme="dark"]`, never the media query.
 - **Fonts:** Montserrat for display text, Inter for body text.
-- **Readable colours:** text needs 4.5:1 in both themes. Text on a group or status colour uses `--chip-ink`; gold as text on the page uses `--gold-text`. `tests/e2e/a11y.spec.ts` checks every screen in both themes at 320px, and that nothing is under 44px: add new screens to it.
+- **One design system, in `src/styles.css`** (redesigned 23 Dec 2026). Take sizes from its scales, never new ones: spacing 4/8/12/16/24/32, type 12/14/16/18/20/24/30, corners 8/12/16, shadows `--sh1` to `--sh3`. Colours are named by their job; each group and status colour has a soft tint and a readable ink on it (`--ga-soft` with `--ga-ink`).
+  - **Every screen starts with `PageHead`:** one navy band with the top bar, in both themes, a padel court drawn faintly behind it (`--court`; `court()` in `exportImage.ts` draws the same one on the shared images). It holds the title, one number or button beside it, and the screen's main actions as tiles (`.acts`). Gold is for the one main action, the round being played, "you", and the champions.
+  - **`Icon`** has every icon (add new ones there); an icon-only button needs a label. **`Loading`** is the grey shape of what's coming, shown after a moment. An empty list says what to do next (`.empty`).
+  - **Questions** (`.confirm`): the question on its own line, then the button that does it (solid when it destroys something), then Cancel or Keep. Long explanations fold into `details.how`.
+  - **Motion** is 120–220 ms and only answers something: a score that just came in flashes for everyone watching (`useJustChanged`), the champions get their confetti once, for whoever has the page open when the final is decided. With reduced motion on the phone, nothing moves.
+- **Readable colours:** text needs 4.5:1 in both themes. Text on a group or status colour uses `--chip-ink`; gold as text on the page uses `--gold-text`. `tests/e2e/a11y.spec.ts` checks every screen and most panels that open on a tap in both themes at 320px, and that nothing is under 44px: add new ones to it.
 - **Mobile first:** tap targets at least 44px, safe-area padding, and no horizontal page scroll (wide tables scroll inside their own box).
 - **Copy:** plain and specific, with buttons that say what they do. Confirmations are shown inside the page; never use `confirm()`.
 - **Time zone:** Africa/Cairo. Times show as 12-hour ("9:40 PM").

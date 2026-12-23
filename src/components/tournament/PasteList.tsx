@@ -4,6 +4,7 @@ import type { NightRow } from "../../lib/nightPlayers";
 import { readList, type PastedList, type PastedRow } from "../../lib/pasteList";
 import { ServerTimeoutError } from "../../lib/timeout";
 import type { Player, Team, Tournament } from "../../lib/types";
+import Icon from "../Icon";
 import PlayerPicker from "../PlayerPicker";
 
 /** `choice`: the player, NEW, SEARCH (looking them up), or "" (nobody yet). `on`: ticked. */
@@ -167,7 +168,7 @@ export default function PasteList({ t, uid, all, night, teams, need, online, fla
         <div className="paste-row" key={r.key}>
           <span className="paste-typed">{r.typed}</span>
           <button type="button" className="x" aria-label={`Leave out ${r.typed}`} disabled={busy}
-            onClick={() => { setTouched(true); const next = rows.filter((x) => x.key !== r.key); if (next.length) setRows(next); else onClose(); }}>✕</button>
+            onClick={() => { setTouched(true); const next = rows.filter((x) => x.key !== r.key); if (next.length) setRows(next); else onClose(); }}><Icon name="close" size={18} /></button>
           <div className="paste-who">{question(r)}</div>
           {r.error && <span className="error small" role="alert">{r.error}</span>}
         </div>

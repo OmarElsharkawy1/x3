@@ -5,6 +5,9 @@ import { useState } from "react";
 import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import { useClubAdmins, useMoneyAccessIds } from "../data/hooks";
+import Icon from "../components/Icon";
+import Loading from "../components/Loading";
+import PageHead from "../components/PageHead";
 import { cancelInvite, grantMoney, inviteAdmin, removeAdmin, revokeMoney } from "../data/api";
 
 export default function Admins() {
@@ -21,7 +24,7 @@ export default function Admins() {
   const [moneyErr, setMoneyErr] = useState(false);
   const [removeErr, setRemoveErr] = useState(false);
 
-  if (s.loading) return <div className="center muted">Loading…</div>;
+  if (s.loading) return <Loading what="admins" head />;
   if (!s.user || !s.membership) return <GoHome />;
 
   const setMoney = (a: { uid: string; displayName: string; email: string }, on: boolean) => {
@@ -32,36 +35,33 @@ export default function Admins() {
   };
 
   return (
-    <div className="stack" style={{ maxWidth: 620 }}>
-      <div>
-        <div className="label">{s.membership.clubName}</div>
-        <h1 style={{ fontSize: 26 }}>Admins</h1>
-      </div>
+    <>
+      <PageHead eyebrow={s.membership.clubName} title="Admins"><p className="hero-meta">Admins create tournaments, edit teams and enter scores.</p></PageHead>
       <div className="card stack">
         <h2>Current admins</h2>
         {removeErr && <div className="banner err" role="alert">Couldn't remove them. Check your connection and try again.</div>}
         {moneyErr && <div className="banner err" role="alert">Couldn't change money access. Check your connection and try again.</div>}
         {admins.map((a) => (
           <div key={a.uid} className="admin-row">
-          <div className="row" style={{ justifyContent: "space-between" }}>
-            <div>
-              <b>{a.displayName || a.email}</b>{a.uid === s.user!.uid && <span className="muted"> (you)</span>}
-              <div className="muted small">{a.email}</div>
+            <div className="between">
+              <div>
+                <b>{a.displayName || a.email}</b>{a.uid === s.user!.uid && <span className="muted"> (you)</span>}
+                <div className="muted small">{a.email}</div>
+              </div>
+              {a.role === "owner" ? <span className="pill">Owner</span>
+                : isOwner ? confirmUid !== a.uid && <button className="btn ghost danger" onClick={() => setConfirmUid(a.uid)}>Remove</button>
+                : <span className="pill">Admin</span>}
             </div>
-            <div className="row">
-              <span className="pill">{a.role === "owner" ? "Owner" : "Admin"}</span>
-              {isOwner && a.role !== "owner" && (confirmUid !== a.uid
-                ? <button className="btn ghost sm" onClick={() => setConfirmUid(a.uid)}>Remove</button>
-                : <span className="confirm">Remove?
-                    <button className="btn danger sm" onClick={() => {
-                      setConfirmUid(null);
-                      setRemoveErr(false);
-                      removeAdmin(s.membership!.clubId, a.uid).catch(() => setRemoveErr(true));
-                    }}>Remove</button>
-                    <button className="btn sm" onClick={() => setConfirmUid(null)}>Keep</button>
-                  </span>)}
-            </div>
-          </div>
+            {confirmUid === a.uid && (
+              <div className="confirm"><span>Remove {a.displayName || a.email} from the admins?</span>
+                <button className="btn danger" onClick={() => {
+                  setConfirmUid(null);
+                  setRemoveErr(false);
+                  removeAdmin(s.membership!.clubId, a.uid).catch(() => setRemoveErr(true));
+                }}>Remove</button>
+                <button className="btn" onClick={() => setConfirmUid(null)}>Keep</button>
+              </div>
+            )}
           {moneySwitches && a.role !== "owner" && (
             <label className="switch">
               <input type="checkbox" checked={moneyIds.has(a.uid)} onChange={(e) => setMoney(a, e.target.checked)}
@@ -85,26 +85,25 @@ export default function Admins() {
         } catch { setMsg({ kind: "err", text: "Couldn't send the invite. Check your connection and try again." }); }
       }}>
         <h2>Invite an admin</h2>
-        <p className="muted small">Admins can create tournaments, edit teams and enter scores.</p>
         <label className="field"><span>Their Google email</span>
           <input id="inviteEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="friend@gmail.com" autoComplete="off" />
         </label>
-        {msg && <div className={`banner ${msg.kind === "err" ? "err" : ""}`}>{msg.text}</div>}
+        {msg && <div className={msg.kind === "err" ? "banner err" : "banner ok"} role="status">{msg.kind === "ok" && <Icon name="check" />}<span>{msg.text}</span></div>}
         <div><button className="btn primary" type="submit">Send invite</button></div>
         {invites.length > 0 && (
           <div className="stack">
-            <span className="label">Waiting to sign in</span>
+            <h3>Waiting to sign in</h3>
             {invites.map((i) => (
-              <div key={i.email} className="row" style={{ justifyContent: "space-between" }}>
-                <span>{i.email}</span>
-                <button type="button" className="btn ghost sm" onClick={() => cancelInvite(i.email)}>Cancel invite</button>
+              <div key={i.email} className="between">
+                <span style={{ overflowWrap: "anywhere" }}>{i.email}</span>
+                <button type="button" className="btn ghost" onClick={() => cancelInvite(i.email)}>Cancel invite</button>
               </div>
             ))}
           </div>
         )}
       </form>
       {isOwner && <BackupCard clubId={s.membership.clubId} clubName={s.membership.clubName} finances={s.membership.finances === true} />}
-    </div>
+    </>
   );
 }
 
@@ -133,9 +132,9 @@ function BackupCard({ clubId, clubName, finances }: { clubId: string; clubName: 
         A file with every night, score, player and rating of {clubName}{finances ? ", and its money" : ""}. Nothing is backed up by itself, so keep one
         after a big night. It holds {finances ? "private amounts and " : ""}admins' emails: don't share it.
       </p>
-      {state === "done" && <div className="banner" role="status">Backup saved. Look in your downloads.</div>}
+      {state === "done" && <div className="banner ok" role="status"><Icon name="check" />Backup saved. Look in your downloads.</div>}
       {state === "failed" && <div className="banner err" role="alert">Couldn't make the backup. It needs a connection: check yours and try again.</div>}
-      <div><button type="button" className="btn" disabled={state === "busy"} onClick={save}>{state === "busy" ? "Collecting…" : "Download a backup"}</button></div>
+      <div><button type="button" className="btn" disabled={state === "busy"} onClick={save}><Icon name="download" />{state === "busy" ? "Collecting…" : "Download a backup"}</button></div>
     </div>
   );
 }

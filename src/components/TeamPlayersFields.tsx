@@ -23,7 +23,7 @@ export default function TeamPlayersFields({ n, groups = ["A", "B"], values, onCh
     <div className="teamcols">
       {groups.map((g) => (
         <div key={g} className="stack">
-          <h3 style={{ fontSize: 15, display: "flex", gap: 8, alignItems: "center" }}>
+          <h3>
             <span className="dot" style={{ background: GROUP_COLOR[g] }} /> Group {g}
           </h3>
           {Array.from({ length: n }, (_, i) => `${g}${i + 1}`).map((seat) => {

@@ -48,7 +48,7 @@ export default function RatingChart({ points, title, name }: { points: Point[]; 
   return (
     <figure className="rchart">
       <figcaption>
-        <span className="label">{title}</span>
+        <span className="rchart-title">{title}</span>
         <span className="rchart-read" aria-live="polite"><b>{n0(p.rating)}</b> <span className="muted small">{what}</span></span>
       </figcaption>
       <div ref={box}>
@@ -65,6 +65,7 @@ export default function RatingChart({ points, title, name }: { points: Point[]; 
             {points[1]?.event && <text x={LEFT} y={H - 6}>{shortDay(points[1].event.date)}</text>}
             {points[last].event && points[last].event!.date !== points[1].event?.date && <text x={w - RIGHT} y={H - 6} textAnchor="end">{shortDay(points[last].event!.date)}</text>}
             {at !== null && <line x1={x(i)} x2={x(i)} y1={TOP} y2={H - BOTTOM} className="rchart-cross" />}
+            <path d={`${path}L${x(last).toFixed(1)} ${H - BOTTOM}L${LEFT} ${H - BOTTOM}Z`} className="rchart-area" />
             <path d={path} className="rchart-line" />
             <circle cx={x(i)} cy={y(p.rating)} r={5} className="rchart-dot" />
           </svg>

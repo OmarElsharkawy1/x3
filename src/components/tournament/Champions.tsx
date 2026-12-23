@@ -1,23 +1,37 @@
-import { useContext } from "react";
+import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import { labelFor } from "../../lib/teamPlayers";
 import type { Match } from "../../lib/types";
+import Icon from "../Icon";
 import { teamName, Unsent, type Labels } from "./shared";
+
+/** Paper scraps: where each starts, when it falls, how far it drifts and turns. */
+const SCRAPS = Array.from({ length: 16 }, (_, i) => ({ left: `${4 + i * 6}%`, "--d": `${(i * 7 % 9) * 0.09}s`, "--x": `${(i * 29 % 60) - 30}px`, "--r": `${220 + (i * 97 % 400)}deg` } as CSSProperties));
+
+/** True once the final is decided while this page is open: whoever is watching gets the moment, and nobody gets it twice. */
+function useJustCrowned(champion: string | null): boolean {
+  const had = useRef(champion);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (champion && !had.current) setFresh(true);
+    if (!champion) setFresh(false);
+    had.current = champion;
+  }, [champion]);
+  return fresh;
+}
 
 /** The winners, at the top of the Matches tab once the final is decided. `sides` are the final's two teams. */
 export default function Champions({ champion, sides, final: f, labels }: {
   champion: string | null; sides: [string | null, string | null]; final: Match | undefined; labels: Labels;
 }) {
   const unsent = useContext(Unsent).size > 0;
+  const fresh = useJustCrowned(champion);
   if (!champion || !f) return null;
   const first = sides[0] === champion;
   const score = first ? [f.score1, f.score2] : [f.score2, f.score1];
   return (
-    <div className="champ">
-      <span className="trophy" aria-hidden="true">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M7 4h10v5a5 5 0 0 1-10 0V4Z" /><path d="M7 5H4v2a3 3 0 0 0 3 3M17 5h3v2a3 3 0 0 1-3 3" /><path d="M12 14v4M8.5 20h7" />
-        </svg>
-      </span>
+    <div className={fresh ? "champ fresh" : "champ"} role={fresh ? "status" : undefined}>
+      {fresh && <span className="confetti" aria-hidden="true">{SCRAPS.map((style, i) => <i key={i} style={style} />)}</span>}
+      <span className="trophy"><Icon name="trophy" size={28} /></span>
       <div>
         <small>Champions</small>
         <b>{labelFor(labels, champion)?.lines.join(" & ")}</b>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCupMatches } from "./cup";
-import { currentSlot, liveSlot, minutesInto, myNight, resolveMatches } from "./night";
+import { currentSlot, isOn, liveSlot, minutesInto, myNight, resolveMatches } from "./night";
 import { buildMatches } from "./schedule";
 import type { Match, Team, Tournament } from "./types";
 
@@ -117,5 +117,20 @@ describe("a player's night", () => {
   it("is nothing for someone who isn't playing, or whose seat this size doesn't use", () => {
     expect(myNight(T, teams(4), night({}), "nobody")).toBeNull();
     expect(myNight(T, teams(5), night({}), "A5x")).toBeNull();
+  });
+});
+
+describe("whether tonight's night is on, from the clock alone (Home doesn't read scores)", () => {
+  const at = (s: string) => isOn(T, cairo(s)); // 21:00, five 20-minute slots: planned to end 22:40
+  it("is on from the start time to a while after the planned end", () => {
+    expect(at("2026-12-24T20:59")).toBe(false);
+    expect(at("2026-12-24T21:00")).toBe(true);
+    expect(at("2026-12-24T23:00")).toBe(true);
+    expect(at("2026-12-24T23:20")).toBe(false);
+  });
+  it("counts the cup's longer night past midnight", () => {
+    const cup: Tournament = { ...T, format: "cup12", teamsPerGroup: 3, matchMinutes: 35 }; // six slots: ends 00:30
+    expect(isOn(cup, cairo("2026-12-25T00:20"))).toBe(true);
+    expect(isOn(cup, cairo("2026-12-25T01:30"))).toBe(false);
   });
 });

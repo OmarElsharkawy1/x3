@@ -9,6 +9,9 @@ import { NEW_BADGE_UNDER, START_RATING, clubRanking } from "../lib/rating";
 import { useMe } from "../lib/me";
 import { shareLink } from "../lib/shareLink";
 import { nightDate } from "../lib/schedule";
+import Icon from "../components/Icon";
+import Loading from "../components/Loading";
+import PageHead from "../components/PageHead";
 import { RecalcBanner } from "../components/tournament/RatingsBar";
 
 /** "▲ 12": points on the last night. */
@@ -24,22 +27,16 @@ function Change({ by }: { by: number }) {
 export function RankingsPicker() {
   const clubs = useClubNames();
   return (
-    <div className="stack" style={{ maxWidth: 620 }}>
-      <div className="hero">
-        <div>
-          <div className="label">X3 Padel</div>
-          <h1>Rankings</h1>
-        </div>
-      </div>
-      {clubs === null && <div className="muted">Loading clubs…</div>}
+    <>
+      <PageHead title="Rankings"><p className="hero-meta">Each club ranks its own nights. Pick one:</p></PageHead>
+      {clubs === null && <Loading what="clubs" rows={2} />}
       {clubs?.length === 0 && <div className="card"><p className="muted">No clubs yet.</p></div>}
       {!!clubs?.length && (
-        <div className="card stack">
-          <p className="muted small">Each club has its own ranking. Pick one:</p>
-          {clubs.map((c) => <Link key={c.id} className="btn" to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
+        <div className="stack">
+          {clubs.map((c) => <Link key={c.id} className="card golink" to={`/rankings/c/${c.id}`}><Icon name="ranking" /><span>{c.name}</span><Icon name="next" /></Link>)}
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -68,52 +65,45 @@ export function ClubRankings() {
     } finally { setBusy(false); }
   };
 
-  if (clubs === null) return <div className="center muted">Loading…</div>;
+  if (clubs === null) return <Loading what="the ranking" rows={8} head />;
   const club = clubs.find((c) => c.id === clubId);
   if (!club) {
     return (
-      <div className="stack" style={{ maxWidth: 620 }}>
+      <>
+        <PageHead title="Unknown club" />
         <div className="card stack">
-          <h2>Unknown club</h2>
-          <p className="muted">This club isn't on the list.</p>
+          <p>This club isn't on the list. The link may be wrong.</p>
           <div><UpLink className="btn" to="/rankings">See every club's rankings</UpLink></div>
         </div>
-      </div>
+      </>
     );
   }
-  const others = clubs.filter((c) => c.id !== clubId);
 
   return (
-    <div className="stack" style={{ maxWidth: 620 }}>
-      <div className="hero">
-        <div>
-          <div className="label">{club.name}</div>
-          <h1>Rankings</h1>
-        </div>
-        <button className="btn" onClick={() => shareLink(`${location.origin}/rankings/c/${club.id}`, `${club.name} rankings`, `${club.name} player rankings`, flash)}>Share link</button>
-      </div>
-      {others.length > 0 && (
-        <nav className="row" aria-label="Other clubs">
-          {others.map((c) => <Link key={c.id} className="btn" replace to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
-        </nav>
-      )}
+    <>
+      <PageHead eyebrow={club.name} title="Rankings"
+        side={<button className="btn" onClick={() => shareLink(`${location.origin}/rankings/c/${club.id}`, `${club.name} rankings`, `${club.name} player rankings`, flash)}><Icon name="share" />Share link</button>}>
+        {clubs.length > 1 && (
+          <nav className="clubs" aria-label="Clubs">
+            {clubs.map((c) => c.id === clubId ? <span key={c.id} aria-current="true">{c.name}</span> : <Link key={c.id} replace to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
+          </nav>
+        )}
+      </PageHead>
       {membership && stale && Object.keys(stale).length > 0 && <RecalcBanner busy={busy} online={online} err={err} onRun={recalc} />}
-      {players === null && <div className="muted">Loading rankings…</div>}
+      {players === null && <Loading what="the ranking" rows={8} />}
       {players && ranked.length === 0 && (
-        <div className="card"><p className="muted">No rated matches at {club.name} yet. The ranking appears once an organizer finalizes a night.</p></div>
+        <div className="card empty"><Icon name="ranking" size={28} /><p className="muted">No rated matches at {club.name} yet. The ranking appears once an organizer finalizes a night.</p></div>
       )}
       {ranked.length > 0 && (
-        <div className="card">
+        <div className="card rank-card">
           <ol className="rank-list">
             {ranked.map(({ p, s, place }) => (
               <li key={p.id} className={p.id === me ? "me" : undefined}>
                 <Link className="rank-row" to={`/rankings/c/${club.id}/p/${p.id}`}>
-                  <span className="rank-pos">{place}</span>
+                  <span className={`rank-pos p${place}`}>{place}</span>
                   <span className="rank-who">
-                    <span className="rank-name">{p.name}</span>
-                    {p.id === me && <span className="you">You</span>}
-                    {s.ratedMatches < NEW_BADGE_UNDER && <span className="pill rank-new">NEW</span>}
-                    <span className="muted small">{s.ratedMatches} {s.ratedMatches === 1 ? "match" : "matches"}</span>
+                    <span className="rank-name">{p.name}{p.id === me && <span className="you">You</span>}</span>
+                    <span className="muted small">{s.ratedMatches} {s.ratedMatches === 1 ? "match" : "matches"}{s.ratedMatches < NEW_BADGE_UNDER && " · New"}</span>
                   </span>
                   <span className="rank-num">
                     <span className="rank-rating">{Math.round(s.rating)}</span>
@@ -125,13 +115,18 @@ export function ClubRankings() {
           </ol>
         </div>
       )}
-      {lastNight && <p className="muted small">▲ and ▼ show the points won and lost on the last night, {nightDate(lastNight.date)}.</p>}
-      <p className="muted small">
-        Everyone starts at {START_RATING} at each club, and only this club's nights count. Ratings change after an organizer finalizes a night,
-        by each team's share of the games compared with what the ratings expected. NEW means fewer than {NEW_BADGE_UNDER} rated matches here.
-        Tap a name to see their matches.
-      </p>
+      {ranked.length > 0 && (
+        <div>
+          {lastNight && <p className="muted small">▲ and ▼ show the points won and lost on the last night, {nightDate(lastNight.date)}.</p>}
+          <details className="how">
+            <summary>How the ranking works<Icon name="down" size={18} /></summary>
+            <p>Everyone starts at {START_RATING} at each club, and only this club's nights count. After a night, an organizer finalizes it and the ratings move
+              by each team's share of the games, compared with what the ratings expected.</p>
+            <p>New means fewer than {NEW_BADGE_UNDER} rated matches here.</p>
+          </details>
+        </div>
+      )}
       {toast && <div className="toast" role="status">{toast}</div>}
-    </div>
+    </>
   );
 }

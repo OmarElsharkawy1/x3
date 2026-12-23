@@ -19,6 +19,8 @@ import TeamSchedule from "../components/tournament/TeamSchedule";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
 import NightPlayers from "../components/tournament/NightPlayers";
 import { teamName, type Labels } from "../components/tournament/shared";
+import Knockouts from "../components/tournament/Knockouts";
+import Loading from "../components/Loading";
 import CupPage from "./CupPage";
 
 const MoneyTab = lazy(() => import("./MoneyTab"));
@@ -42,7 +44,7 @@ export default function TournamentPage() {
   // first Save teams) mustn't take the page back to Loading: that would drop the toast and the tab.
   const shown = useRef<string | undefined>(undefined);
   if (!data.loading && !teamPlayers.loading) shown.current = id;
-  if (data.loading || (teamPlayers.loading && shown.current !== id)) return <div className="center muted">Loading tournament…</div>;
+  if (data.loading || (teamPlayers.loading && shown.current !== id)) return <Loading what="the tournament" rows={5} head />;
   if (data.notFound || !t) {
     return (
       <div className="center"><div className="welcome">
@@ -58,12 +60,12 @@ export default function TournamentPage() {
   if (t.format === "cup12") return <CupPage {...common} entries={data.entries} players={teamPlayers.players} />;
 
   return (
-    <Frame {...common} subtitle={`${t.teamsPerGroup * 2} teams · 2 groups of ${t.teamsPerGroup}`} endTime={endTime(t)}>
+    <Frame {...common} endTime={endTime(t)}>
       {(tab, flash) => <>
         {tab === "matches" && <MatchesTab t={t} teams={data.teams} matches={data.matches} labels={labels} players={teamPlayers.players} isAdmin={isAdmin} uid={uid} />}
         {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
         {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} entries={data.entries} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
-        {tab === "money" && <Suspense fallback={<div className="muted">Loading…</div>}><MoneyTab t={t} teams={data.teams} players={teamPlayers.players} entries={data.entries} /></Suspense>}
+        {tab === "money" && <Suspense fallback={<Loading what="money" />}><MoneyTab t={t} teams={data.teams} players={teamPlayers.players} entries={data.entries} /></Suspense>}
       </>}
     </Frame>
   );
@@ -82,8 +84,8 @@ function MatchesTab({ t, teams, matches, labels, players, isAdmin, uid }: {
   const kos = (...ids: string[]) => ids.map(by).filter((m): m is Match => Boolean(m));
   const inRound = (r: number) => matches.filter((m) => m.stage === "group" && m.round === r).sort((x, y) => x.court - y.court);
   const time = (slot: number) => slotTime(t.startTime, t.matchMinutes, slot);
-  const card = (m: Match | undefined, label: string, chip: string, t1: string | null, t2: string | null, ko?: { ph: [string, string]; waiting: string }) => m && (
-    <MatchCard key={m.id} t={t} m={m} label={label} chip={chip} t1={t1} t2={t2} labels={labels} isAdmin={isAdmin} uid={uid} {...ko} />
+  const card = (m: Match | undefined, court: number, label: string, chip: string, t1: string | null, t2: string | null, ko?: { ph: [string, string]; waiting: string }) => m && (
+    <MatchCard key={m.id} t={t} m={m} court={court} label={label} chip={chip} t1={t1} t2={t2} labels={labels} isAdmin={isAdmin} uid={uid} {...ko} />
   );
   const sections: Section[] = [
     ...ROUNDS[n].map((_, r): Section => {
@@ -91,19 +93,19 @@ function MatchesTab({ t, teams, matches, labels, players, isAdmin, uid }: {
       const ms = inRound(r);
       return {
         id: `r${r}`, slot: r, time: time(r), label: `Round ${r + 1}`, ms,
-        rest: rest ? <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span> : undefined,
-        body: ms.map((m) => card(m, `Group ${m.group} · Court ${m.court}`, m.group!, m.team1, m.team2)),
+        rest: rest ? <span className="rest">Resting: <b>{teamName(labels, `A${rest}`)}</b> · <b>{teamName(labels, `B${rest}`)}</b></span> : undefined,
+        body: ms.map((m) => card(m, m.court, `Group ${m.group}`, m.group!, m.team1, m.team2)),
       };
     }),
     { id: "sf", slot: R, time: time(R), label: "Semi-finals", ms: kos("SF1", "SF2"), body: <>
-      {card(by("SF1"), `SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`, "ko", b.sf1[0], b.sf1[1], { ph: ["1st Group A", "2nd Group B"], waiting: "Waiting for groups" })}
-      {card(by("SF2"), `SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`, "ko", b.sf2[0], b.sf2[1], { ph: ["1st Group B", "2nd Group A"], waiting: "Waiting for groups" })}
+      {card(by("SF1"), t.knockoutCourts.sf1, "SF1", "ko", b.sf1[0], b.sf1[1], { ph: ["1st Group A", "2nd Group B"], waiting: "Waiting for groups" })}
+      {card(by("SF2"), t.knockoutCourts.sf2, "SF2", "ko", b.sf2[0], b.sf2[1], { ph: ["1st Group B", "2nd Group A"], waiting: "Waiting for groups" })}
     </> },
     { id: "f", slot: R + 1, time: time(R + 1), label: "Final", ms: kos("F"),
-      body: card(by("F"), `Final · Court ${t.knockoutCourts.final}`, "ko", b.final[0], b.final[1], { ph: ["Winner SF1", "Winner SF2"], waiting: "Waiting for semis" }) },
+      body: card(by("F"), t.knockoutCourts.final, "Final", "ko", b.final[0], b.final[1], { ph: ["Winner SF1", "Winner SF2"], waiting: "Waiting for semis" }) },
   ];
   return (
-    <div className="stack" style={{ gap: 22 }}>
+    <div className="stack wide">
       <Champions champion={b.champion} sides={b.final} final={by("F")} labels={labels} />
       <MyMatches t={t} teams={teams} matches={matches} labels={labels} players={players} />
       <Rounds tid={t.id} live={live} sections={sections} />
@@ -115,13 +117,16 @@ function MatchesTab({ t, teams, matches, labels, players, isAdmin, uid }: {
 
 function StandingsTab({ t, teams, matches, labels }: { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels }) {
   const n = t.teamsPerGroup;
+  const b = bracket(teams, matches, n);
   return (
-    <div className="groups">
-      {(["A", "B"] as const).map((g) => (
-        <GroupTable key={g} group={g} rows={standings(g, teams, matches, n)} labels={labels}
-          note={groupDone(g, matches) ? "Group finished. Top 2 go to the semis."
-            : `Each team plays ${n - 1} matches. Top 2 go to the semis. Win 3, draw 1. Ties: game difference, games won, head-to-head.`} />
-      ))}
+    <div className="stack wide">
+      <div className="groups">
+        {(["A", "B"] as const).map((g) => (
+          <GroupTable key={g} group={g} rows={standings(g, teams, matches, n)} labels={labels} note={groupDone(g, matches) ? "Group finished" : undefined} />
+        ))}
+      </div>
+      <p className="muted small">The top 2 of each group go to the semi-finals. A win is 3 points, a draw 1. Level on points: game difference, then games won, then the match between them.</p>
+      <Knockouts matches={matches} labels={labels} rows={[["SF1", b.sf1], ["SF2", b.sf2], ["F", b.final]]} />
     </div>
   );
 }
@@ -132,7 +137,7 @@ function TeamsTab({ t, teams, matches, entries, labels, isAdmin, uid, flash }: {
   t: Tournament; teams: Team[]; matches: Match[]; entries: Entry[]; labels: Labels; isAdmin: boolean; uid: string; flash: (m: string) => void;
 }) {
   return (
-    <div className="stack" style={{ gap: 18 }}>
+    <div className="stack wide">
       <NightPlayers t={t} teams={teams} entries={entries} isAdmin={isAdmin} uid={uid} flash={flash} />
       {isAdmin && <TeamsEditor t={t} teams={teams} matches={matches} entries={entries} groups={["A", "B"]} n={t.teamsPerGroup} uid={uid} flash={flash} allowFormatSwitch />}
       <TeamSchedule t={t} groups={["A", "B"]} n={t.teamsPerGroup} matches={matches} labels={labels} />

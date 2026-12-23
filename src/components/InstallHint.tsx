@@ -25,12 +25,12 @@ export default function InstallHint() {
       {deferred ? (
         <>
           <span>Install X3 Padel on your phone for quick access.</span>
-          <button className="btn primary sm" onClick={async () => { deferred.prompt(); await deferred.userChoice; setDeferred(null); }}>Install</button>
+          <button className="btn primary" onClick={async () => { deferred.prompt(); await deferred.userChoice; setDeferred(null); }}>Install</button>
         </>
       ) : (
         <span>Install on iPhone: tap <b>Share</b>, then <b>Add to Home Screen</b>.</span>
       )}
-      <button className="btn ghost sm" onClick={close} style={{ marginLeft: "auto" }}>Not now</button>
+      <button className="btn" onClick={close}>Not now</button>
     </div>
   );
 }

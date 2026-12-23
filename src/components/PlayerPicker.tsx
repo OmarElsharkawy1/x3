@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NameTakenError } from "../data/api";
+import Icon from "./Icon";
 import { enterPick, nightPickerOptions, pickerOptions } from "../lib/names";
 import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
@@ -37,8 +38,8 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
     const name = (players.find((p) => p.id === value) ?? others?.find((p) => p.id === value))?.name ?? takenName?.name ?? "…";
     return (
       <div className="picked">
-        <span>{name}{notPaid?.has(value) && <span className="small why"> not paid</span>}</span>
-        <button type="button" className="x" aria-label={`Remove ${name}`} onClick={() => onChange(null)}>✕</button>
+        <span>{name}{notPaid?.has(value) && <> <span className="small why">not paid</span></>}</span>
+        <button type="button" className="x" aria-label={`Remove ${name}`} onClick={() => onChange(null)}><Icon name="close" size={18} /></button>
       </div>
     );
   }
@@ -115,8 +116,8 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
         </div>
       )}
       {takenName && (
-        <div className="confirm small">That name is taken.
-          <button type="button" className="btn sm" onClick={() => pick(takenName.id)}>Use {takenName.name}</button>
+        <div className="confirm"><span>That name is taken.</span>
+          <button type="button" className="btn" onClick={() => pick(takenName.id)}>Use {takenName.name}</button>
         </div>
       )}
       {err && <div className="banner err small">{err}</div>}

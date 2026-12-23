@@ -10,6 +10,7 @@ for (const theme of ["light", "dark"] as const) {
     test.setTimeout(75_000);
     expect(omar).toBeTruthy();
     await page.setViewportSize({ width: 320, height: 700 });
+    await page.emulateMedia({ reducedMotion: "reduce" }); // a panel measured while it fades in reads as pale text
     await page.addInitScript((t) => { localStorage.setItem("x3.theme", t); localStorage.setItem("x3.me", "p1"); }, theme);
     await put({ "clubNames/sh": { name: "SH-Padel" }, "players/p1": { name: PLAYERS[0].name, nameKey: "adamnabil", clubId: "x3", uid: null, createdBy: "s", ratedMatches: 3, ratings: { x3: { rating: 1010, ratedMatches: 3 } } } });
     await seedNight("n1", { date: "2026-12-24", teams: true, paid: ["p1"], scores: { ...ALL, SF1: [5, 3], SF2: [6, 2], F: [4, 6] } });
@@ -41,7 +42,26 @@ for (const theme of ["light", "dark"] as const) {
       await page.waitForTimeout(250);
       await check(name);
     }
-    // Panels that open on a tap: the pasted list with every kind of row, and the team maker.
+    // Panels that open on a tap: a night's details and its questions, a player's form, the pasted list with every kind of row.
+    await page.goto("about:blank");
+    await page.goto("/t/n2");
+    await page.getByRole("button", { name: "Edit details" }).click();
+    await page.getByRole("button", { name: "Delete tournament" }).click();
+    await page.getByRole("button", { name: "Finalize night" }).click();
+    await check("details and questions");
+    await page.goto("about:blank");
+    await page.goto("/t/n2#teams");
+    await page.getByRole("button", { name: "Edit teams" }).click();
+    await page.getByRole("button", { name: "Reset teams" }).click();
+    await check("team editor");
+    await page.goto("/players");
+    await page.getByRole("button", { name: "Add player" }).click();
+    await page.getByLabel("Full name").fill("Adam");
+    await page.getByRole("button", { name: "Edit Adam Nabil" }).click();
+    await page.getByRole("button", { name: "Name & nickname" }).click();
+    await check("player forms");
+    await page.locator(".acct button").first().click();
+    await check("account menu");
     await seedNight("n3", { date: "2026-12-26", onList: 3 });
     await page.goto("/t/n3#teams");
     await page.getByRole("button", { name: "Paste a list" }).click();

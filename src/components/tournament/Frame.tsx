@@ -2,7 +2,8 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { UpLink } from "../../nav";
 import type { Match, Team, Tournament } from "../../lib/types";
-import Header from "./Header";
+import Header, { DetailsForm } from "./Header";
+import Icon from "../Icon";
 import RatingsBar, { StaleBanner } from "./RatingsBar";
 import { useTitle } from "../../lib/useTitle";
 import { useMe } from "../../lib/me";
@@ -16,12 +17,13 @@ const TAB_NAMES: Record<Tab, string> = { matches: "Matches", standings: "Standin
  * What every tournament page shares, whatever its format: the header, the tab bar (Money only
  * for those allowed), the toast, and the guests' "scores update live" note. `children` draws the tab.
  */
-export default function Frame({ t, teams, matches, unsent, labels, isAdmin, canMoney, signedIn, subtitle, endTime, children }: {
+export default function Frame({ t, teams, matches, unsent, labels, isAdmin, canMoney, signedIn, endTime, children }: {
   t: Tournament; teams: Team[]; matches: Match[]; unsent: Set<string>; labels: Labels; isAdmin: boolean; canMoney: boolean; signedIn: boolean;
-  subtitle: string; endTime: string; children: (tab: Tab, flash: (msg: string) => void) => ReactNode;
+  endTime: string; children: (tab: Tab, flash: (msg: string) => void) => ReactNode;
 }) {
   const [tab, setTab] = useState<Tab>(() => (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) as Tab : "matches"));
   const [toast, setToast] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false); // the Edit details form is open
   const [rating, setRating] = useState(false); // a finalize or undo is running on this device
   const me = useMe();
   const myTeam = (me && teams.find((x) => x.slot <= t.teamsPerGroup && x.playerIds?.includes(me))?.id) || null;
@@ -41,17 +43,18 @@ export default function Frame({ t, teams, matches, unsent, labels, isAdmin, canM
 
   return (
     <MyTeam.Provider value={myTeam}>
-      <Header t={t} teams={teams} matches={matches} labels={labels} isAdmin={isAdmin} flash={flash} subtitle={subtitle} endTime={endTime} />
-      {isAdmin && <StaleBanner t={t} flash={flash} hidden={rating} />}
+      <Header t={t} teams={teams} matches={matches} labels={labels} isAdmin={isAdmin} flash={flash} endTime={endTime} editing={editing} onEdit={setEditing} />
       <div className="tabs" role="tablist" aria-label="Tournament" onKeyDown={arrows}>
         {tabs.map((x) => (
           <button key={x} id={`tab-${x}`} role="tab" aria-selected={shown === x} aria-controls="tabpanel" tabIndex={shown === x ? 0 : -1}
             onClick={() => go(x)}>{TAB_NAMES[x]}</button>
         ))}
       </div>
+      {isAdmin && <StaleBanner t={t} flash={flash} hidden={rating} />}
+      {editing && isAdmin && <DetailsForm t={t} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); flash("Details saved"); }} />}
       <div className="tabpanel" id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}><Unsent.Provider value={unsent}>{children(shown, flash)}</Unsent.Provider></div>
       {isAdmin && shown === "matches" && <RatingsBar t={t} teams={teams} matches={matches} flash={flash} onBusy={setRating} />}
-      <div><Link className="btn" to={`/rankings/c/${t.clubId}`}>Player rankings</Link></div>
+      <Link className="card golink" to={`/rankings/c/${t.clubId}`}><Icon name="ranking" /><span>Player rankings</span><Icon name="next" /></Link>
       {!isAdmin && (
         <p className="muted small">
           Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <UpLink to="/">Sign in</UpLink> to edit.</>}

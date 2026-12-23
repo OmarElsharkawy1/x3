@@ -38,10 +38,15 @@ export default function MyMatches({ t, teams, matches, labels, players }: {
   const count = (x: MyMatch["result"]) => mine.rows.filter((r) => r.result === x).length;
   const tally = [["won", count("won")], ["drawn", count("drew")], ["lost", count("lost")]].filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(" · ");
   const partner = mine.partner ? players.get(mine.partner)?.name : null;
-  const row = (r: MyMatch, next: boolean) => (
-    <li key={r.id} className={next ? "next" : ""}>
+  const row = (r: MyMatch, next: boolean) => next ? (
+    <li key={r.id} className="next">
+      <span className="me-court"><small>Court</small> <b>{r.court}</b></span>
+      <span className="me-who"><span className="small"><b>{time(r.slot)}</b> · {stage(r)}</span>v {teamName(labels, r.opponent)}</span>
+    </li>
+  ) : (
+    <li key={r.id}>
       <span className="me-when"><b>{time(r.slot)}</b><span>Court {r.court}</span></span>
-      <span className="me-who"><span className="small muted">{next ? `Next · ${stage(r)}` : stage(r)}</span>v {teamName(labels, r.opponent)}</span>
+      <span className="me-who"><span className="small">{stage(r)}</span>v {teamName(labels, r.opponent)}</span>
       {r.score && <span className={`me-res ${r.result ?? ""}`}>{r.result ? `${RESULT[r.result]} ` : ""}{r.score[0]}–{r.score[1]}</span>}
     </li>
   );
@@ -50,7 +55,7 @@ export default function MyMatches({ t, teams, matches, labels, players }: {
   if (open && mine.restSlot !== null) {
     items.push({ slot: mine.restSlot, el: (
       <li key="rest"><span className="me-when"><b>{time(mine.restSlot)}</b></span>
-        <span className="me-who"><span className="small muted">Round {mine.restSlot + 1}</span>Resting</span></li>
+        <span className="me-who"><span className="small">Round {mine.restSlot + 1}</span>Resting</span></li>
     ) });
   }
   items.sort((a, b) => a.slot - b.slot);
@@ -59,11 +64,10 @@ export default function MyMatches({ t, teams, matches, labels, players }: {
     <section className="card me-card" aria-label="Your matches">
       <div className="me-head">
         <div>
-          <div className="label">Your matches</div>
           <b>{players.get(me!)?.name}</b>{" "}
           <span className="muted small">{mine.team}{partner && ` with ${partner}`}{tally && ` · ${tally}`}</span>
         </div>
-        <button type="button" className="btn ghost sm" onClick={() => { setMe(null); setOpen(false); }}>Not you?</button>
+        <button type="button" className="btn ghost" onClick={() => { setMe(null); setOpen(false); }}>Not you?</button>
       </div>
       {items.length > 0 && <ul className="me-list">{items.map((x) => x.el)}</ul>}
       {!open && !mine.next && currentSlot(matches) !== null && <p className="muted small">{mine.out ? "No more matches for you tonight." : "No match waiting for you right now."}</p>}

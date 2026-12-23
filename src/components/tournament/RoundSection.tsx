@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isFinished } from "../../lib/night";
 import { hasResult } from "../../lib/standings";
 import type { Match } from "../../lib/types";
+import Icon from "../Icon";
 
 export interface Section { id: string; slot: number; time: string; label: string; ms: Match[]; rest?: ReactNode; body: ReactNode }
 
@@ -78,7 +79,7 @@ export function Rounds({ tid, live, sections }: { tid: string; live: number | nu
     <>
       {together && (
         <button type="button" className="slot-done" aria-expanded={all} onClick={() => setAll(!all)}>
-          <span>{folded.size} rounds finished</span><Chevron />
+          <Icon name="check" size={18} /><span>{folded.size} rounds finished</span><Icon name="down" size={18} className="chev" />
         </button>
       )}
       {sections.filter((s) => all || !together || !folded.has(s.id)).map((s) => (
@@ -88,11 +89,6 @@ export function Rounds({ tid, live, sections }: { tid: string; live: number | nu
   );
 }
 
-const Chevron = () => (
-  <svg className="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
-);
-
 /** A time slot on the Matches tab; its header collapses and expands it. */
 function Slot({ id, time, label, rest, ms, live, closed, onToggle, body }: Section & { live: boolean; closed: boolean; onToggle: () => void }) {
   return (
@@ -100,12 +96,12 @@ function Slot({ id, time, label, rest, ms, live, closed, onToggle, body }: Secti
       <button type="button" className="slot-head" aria-expanded={!closed} aria-controls={closed ? undefined : `slot-${id}`} onClick={onToggle}>
         <span className="slot-text">
           <span className="time">{time}</span>
-          <span className="label">{label}</span>
+          <span className="what">{label}</span>
           {live && <span className="now-pill">On now</span>}
-          {closed && <span className="progress">{ms.filter(hasResult).length} of {ms.length} played</span>}
+          {closed && <span className="count">{ms.filter(hasResult).length} of {ms.length} played</span>}
           {!closed && rest}
         </span>
-        <Chevron />
+        <Icon name="down" size={18} className="chev" />
       </button>
       {!closed && <div className="matches" id={`slot-${id}`}>{body}</div>}
     </section>

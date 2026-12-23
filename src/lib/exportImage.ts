@@ -51,6 +51,17 @@ function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h
 
 const W = 1080, P = 56;
 
+/** The app's padel court (--court in styles.css), faint behind the header. Drawn inside the given box only. */
+function court(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.translate(x + w - 620, y + 210); ctx.rotate((-27 * Math.PI) / 180);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = "rgba(255,255,255,.08)"; ctx.stroke(new Path2D("M0 0h800v400H0zM122 0v400M678 0v400M122 200h556"));
+  ctx.strokeStyle = "rgba(212,175,90,.3)"; ctx.stroke(new Path2D("M400-18v436"));
+  ctx.restore();
+}
+
 const isCup = (t: Tournament) => t.format === "cup12";
 
 /** A tall canvas with the header band drawn: the X3 Padel mark, the club's venue and the night's details. Drawing goes on from y = 230. */
@@ -74,6 +85,7 @@ async function startImage(t: Tournament): Promise<{ c: HTMLCanvasElement; ctx: C
 
   // Header band
   ctx.fillStyle = C.navy; ctx.fillRect(0, 0, W, 190);
+  court(ctx, 0, 0, W, 190);
   const y = P;
   ctx.fillStyle = "#fff"; ctx.font = `800 64px ${DISP}`; ctx.fillText("X3", P, y + 56);
   const markW = ctx.measureText("X3").width, x3w = ctx.measureText("X3 ").width;
@@ -241,18 +253,19 @@ export async function renderResultsImage(t: Tournament, teams: Team[], matches: 
   const final = by("F");
   if (b.champion && final) {
     const h = 196, first = b.final[0] === b.champion;
-    ctx.fillStyle = C.navy; rrect(ctx, P, y, inner, h, 20); ctx.fill();
-    ctx.fillStyle = C.gold; ctx.beginPath(); ctx.arc(P + 92, y + h / 2, 52, 0, Math.PI * 2); ctx.fill();
+    // The app's gold card.
+    const gold = ctx.createLinearGradient(P, y, P + inner, y + h);
+    gold.addColorStop(0, "#EBD08E"); gold.addColorStop(0.55, C.gold); gold.addColorStop(1, "#C79F45");
+    ctx.fillStyle = gold; rrect(ctx, P, y, inner, h, 20); ctx.fill();
+    ctx.fillStyle = C.navy; ctx.beginPath(); ctx.arc(P + 92, y + h / 2, 52, 0, Math.PI * 2); ctx.fill();
     ctx.save(); ctx.translate(P + 92 - 30, y + h / 2 - 30); ctx.scale(2.5, 2.5);
-    ctx.strokeStyle = C.navy; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    ctx.strokeStyle = C.gold; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.lineJoin = "round";
     ctx.stroke(new Path2D("M7 4h10v5a5 5 0 0 1-10 0V4Z M7 5H4v2a3 3 0 0 0 3 3 M17 5h3v2a3 3 0 0 1-3 3 M12 14v4 M8.5 20h7")); // the app's trophy
     ctx.restore();
     const x = P + 176, w = inner - 176 - 32;
-    ctx.fillStyle = C.gold; ctx.font = `700 20px ${DISP}`; ctx.fillText("CHAMPIONS", x, y + 58);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = C.navy; ctx.font = `700 20px ${DISP}`; ctx.fillText("CHAMPIONS", x, y + 58);
     ctx.fillText(fit(ctx, labelFor(labels, b.champion)?.lines.join(" & ") ?? "", w, 46, "800", DISP), x, y + 112);
     const [won, lost] = first ? [final.score1, final.score2] : [final.score2, final.score1];
-    ctx.fillStyle = "rgba(255,255,255,.75)";
     ctx.fillText(fit(ctx, `Beat ${name(b.final[first ? 1 : 0])} ${won}–${lost}${won === lost ? " on a tiebreak" : ""} in the final`, w, 24, "500", BODY), x, y + 152);
     y += h + 62;
   }

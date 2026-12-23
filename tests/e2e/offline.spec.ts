@@ -50,7 +50,7 @@ test("a score that hasn't reached the database says so, until it has", async ({ 
   await page.locator("#A-r0-0-2").fill("2");
   await expect.poll(async () => (await read("tournaments/n1/matches/A-r0-0"))?.score2).toBe(2);
   await page.waitForTimeout(3500);
-  await expect(card).toContainText("Final score"); // it arrived: nothing to say
+  await expect(card).toContainText("Played"); // it arrived: just the green tick
   await context.setOffline(true);
   await page.locator("#A-r0-1-1").fill("4");
   await page.locator("#A-r0-1-2").fill("3");
@@ -58,5 +58,5 @@ test("a score that hasn't reached the database says so, until it has", async ({ 
   await expect(second).toContainText("Not sent yet");
   await expect(card).not.toContainText("Not sent yet");
   await context.setOffline(false);
-  await expect(second).toContainText("Final score", { timeout: 20_000 });
+  await expect(second).toContainText("Played", { timeout: 20_000 });
 });

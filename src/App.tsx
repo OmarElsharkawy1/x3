@@ -10,6 +10,8 @@ import { ClubRankings, RankingsPicker } from "./pages/Rankings";
 import PlayerHistory, { OldPlayerLink } from "./pages/PlayerHistory";
 import ErrorBoundary from "./components/ErrorBoundary";
 import InstallHint from "./components/InstallHint";
+import Icon from "./components/Icon";
+import Loading from "./components/Loading";
 import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
 import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
 import { BackButton, SideLink, UpLink, useTrail } from "./nav";
@@ -53,8 +55,8 @@ export default function App() {
         {session.user && (
           <>
             {session.membership && <>
-              <SideLink to="/players" among={SIDE} className="iconbtn small" style={{ textDecoration: "none" }}>Players</SideLink>
-              <SideLink to="/admins" among={SIDE} className="iconbtn small" style={{ textDecoration: "none" }}>Admins</SideLink>
+              <SideLink to="/players" among={SIDE} className="navlink" aria-current={pathname === "/players" ? "page" : undefined}>Players</SideLink>
+              <SideLink to="/admins" among={SIDE} className="navlink" aria-current={pathname === "/admins" ? "page" : undefined}>Admins</SideLink>
             </>}
             <AccountMenu user={session.user} membership={session.membership} memberships={session.memberships}
               onSwitchClub={session.switchClub} needRefresh={needRefresh}
@@ -62,16 +64,18 @@ export default function App() {
           </>
         )}
       </header>
-      <main className="page">
+      <aside className="notices" aria-label="Notices">
         {!firebaseConfigured && !usingEmulators && (
           <div className="banner warn">
             Firebase isn't connected yet. Copy <code>.env.example</code> to <code>.env.local</code> and fill in your project's web config (see README).
           </div>
         )}
-        {!online && <div className="banner warn">You're offline. Scores you enter are saved on this phone and sync when you're back online.</div>}
+        {!online && <div className="banner" role="status"><Icon name="alert" /><span>You're offline. Scores you enter are saved on this phone and sent when you're back online.</span></div>}
         <InstallHint />
+      </aside>
+      <main className="page">
         <ErrorBoundary resetKey={pathname}>
-        <Suspense fallback={<div className="center muted">Loading…</div>}>
+        <Suspense fallback={<Loading what="this screen" head />}>
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/new" element={<NewTournament />} />
@@ -91,7 +95,7 @@ export default function App() {
       {needRefresh && (
         <div className="toast" role="status">
           A new version of X3 Padel is ready.
-          <button className="btn primary sm" onClick={applyUpdate}>Reload</button>
+          <button className="btn primary" onClick={applyUpdate}>Reload</button>
         </div>
       )}
     </SessionContext.Provider>

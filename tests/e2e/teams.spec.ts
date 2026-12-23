@@ -22,6 +22,7 @@ test("balanced teams are made from the list, can be made again, and are saved on
   await page.getByRole("button", { name: "Make different teams" }).click();
   await page.getByRole("button", { name: "Save teams" }).click();
   await expect(page.getByText("Teams saved")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Teams", exact: true })).toBeInViewport(); // not left at the bottom when the boxes close
 
   const saved = await list("tournaments/n1/teams");
   expect(new Set(saved.flatMap((t) => t.playerIds)).size).toBe(16);

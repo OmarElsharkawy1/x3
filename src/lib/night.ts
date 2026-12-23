@@ -49,6 +49,14 @@ export function minutesInto(t: Pick<Tournament, "date" | "startTime">, now: Date
   return days * 1440 + mins(time) - mins(t.startTime);
 }
 
+const plannedMinutes = (t: Tournament) => (isCup(t) ? CUP_SLOTS : roundCount(t.teamsPerGroup) + 2) * t.matchMinutes;
+
+/** Whether the night is being played, going by the clock alone: from its start to half an hour after its planned end. */
+export function isOn(t: Tournament, now: Date): boolean {
+  const into = minutesInto(t, now);
+  return into >= 0 && into <= plannedMinutes(t) + 30;
+}
+
 /** Nights run late: how long after the planned end a round can still be "on now". */
 const LATE_MINUTES = 180;
 
@@ -57,7 +65,7 @@ export function liveSlot(t: Tournament, matches: Match[], now: Date): number | n
   const slot = currentSlot(matches);
   if (slot === null) return null;
   const into = minutesInto(t, now);
-  const length = (isCup(t) ? CUP_SLOTS : roundCount(t.teamsPerGroup) + 2) * t.matchMinutes;
+  const length = plannedMinutes(t);
   if (into > length + LATE_MINUTES || into < -LATE_MINUTES) return null;
   return into >= 0 || matches.some(hasResult) ? slot : null;
 }

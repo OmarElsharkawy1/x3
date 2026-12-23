@@ -80,6 +80,9 @@ export function slotTime(start: string, minutes: number, slot: number, withSuffi
   return `${h12}:${String(mm).padStart(2, "0")}${withSuffix ? " " + suffix : ""}`;
 }
 
+/** "9:00 – 11:20 PM", or "9:00 PM – 12:30 AM" across midnight. */
+export const timeRange = (start: string, end: string) => `${start.slice(-2) === end.slice(-2) ? start.slice(0, -3) : start} – ${end}`;
+
 /** End time of the whole night (after the final). */
 export function endTime(t: Pick<Tournament, "startTime" | "matchMinutes" | "teamsPerGroup">) {
   return slotTime(t.startTime, t.matchMinutes, roundCount(t.teamsPerGroup) + 2);

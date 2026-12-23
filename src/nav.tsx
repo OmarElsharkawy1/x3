@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type MouseEvent } from "react";
 import { Link, useLocation, useNavigate, type LinkProps } from "react-router-dom";
+import Icon from "./components/Icon";
 import { backPlan, recordTrail, upPlan, type Plan } from "./lib/trail";
 
 /**
@@ -108,9 +109,7 @@ export function BackButton() {
   if (pathname === "/") return null;
   return (
     <button type="button" className="iconbtn back" aria-label="Back" onClick={back}>
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <Icon name="back" size={24} />
     </button>
   );
 }

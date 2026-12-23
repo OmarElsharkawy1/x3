@@ -140,3 +140,23 @@ test("a player knocked out is told so", async ({ page, omar }) => {
   await page.getByLabel("Pick your name").selectOption({ label: "Hoda Nabil" }); // A4
   await expect(page.getByRole("region", { name: "Your matches" })).toContainText("No more matches for you tonight.");
 });
+
+test("a score coming in is pointed out to whoever is watching, and the title is celebrated once", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  const all: Record<string, [number, number]> = {};
+  for (const g of ["A", "B"]) for (const r of [0, 1, 2]) for (const k of [0, 1]) all[`${g}-r${r}-${k}`] = [5, 2];
+  await seedNight("n1", { date: "2026-12-24", teams: true, scores: { ...all, SF1: [5, 3], SF2: [6, 2] } });
+  await at(page, "2026-12-24T22:25");
+  await page.goto("/t/n1");
+  await expect(page.locator(".match").last()).toContainText("Court 2");
+  await expect(page.locator(".score.new")).toHaveCount(0); // opening the page isn't news
+  const final = "tournaments/n1/matches/F";
+  await put({ [final]: { ...(await read(final)), score1: 4, score2: 6 } });
+  await expect(page.locator(".score.new")).toHaveCount(2);
+  await expect(page.locator(".champ.fresh")).toContainText("Champions");
+  await expect(page.locator(".score.new")).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator(".champ")).toContainText("Champions");
+  await expect(page.locator(".champ.fresh")).toHaveCount(0);
+});

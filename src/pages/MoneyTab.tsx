@@ -4,6 +4,7 @@ import { useAllPlayers, useMoneyNights, useMoneyPeople, useMoneyRules } from "..
 import { saveMoneyNight, setPaid, type MoneyNightCreate, type MoneyNightPatch } from "../data/api";
 import { defaultFee, FUND, hasCut, isCut, listPayers, paidKeys, payers, shares, splitFor, totals, type MoneyNight } from "../lib/money";
 import type { Entry, Player, Team, Tournament } from "../lib/types";
+import Loading from "../components/Loading";
 import SplitEditor from "../components/SplitEditor";
 
 /** Whole pounds with thousands separators; a loss shows a real minus sign. */
@@ -37,7 +38,7 @@ export default function MoneyTab({ t, teams, players, entries }: { t: Tournament
     return m;
   }, [clubPlayers, players]);
 
-  if (!fresh) return <div className="center muted">Loading money…</div>;
+  if (!fresh) return <Loading what="money" />;
   const night: MoneyNight = record ?? { id: t.id, tournamentName: t.name, date: t.date, ...fresh };
   const create = record ? undefined : fresh;
   const key = { id: t.id, name: t.name, date: t.date };
@@ -66,6 +67,7 @@ export default function MoneyTab({ t, teams, players, entries }: { t: Tournament
       <section className="card stack">
         <h2>Player fees</h2>
         <PoundsField label="Fee per player (EGP)" value={night.fee} onSave={(fee) => save({ fee })} />
+        {list.length > 0 && <div className="meter" aria-hidden="true"><i className="good" style={{ width: `${(paid.length / list.length) * 100}%` }} /></div>}
         <div className="money-sum">
           Paid {paid.length} of {list.length} · Collected {egp(collected)} · Owed {egp(owed)}
         </div>

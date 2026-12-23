@@ -9,8 +9,13 @@ import {
 import { saveMoneyRules } from "../data/api";
 import { FUND, FUND_NAME, hasCut, isCut, listPayers, paidKeys, payers, shares, summarize, totals, WEEKDAYS, type MoneyNight, type Split } from "../lib/money";
 import type { Entry } from "../lib/types";
+import Icon from "../components/Icon";
+import Loading from "../components/Loading";
+import PageHead from "../components/PageHead";
 import SplitEditor from "../components/SplitEditor";
 import { egp } from "./MoneyTab";
+
+const OWED_SHOWN = 6;
 
 const shortDate = (date: string) =>
   new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -22,12 +27,13 @@ export default function Finances() {
   useTitle("Finances");
   const s = useSessionContext();
   const access = useMoneyAccess(s.membership, s.user?.uid);
-  if (s.loading || (s.membership && access === null)) return <div className="center muted">Loading…</div>;
+  if (s.loading || (s.membership && access === null)) return <Loading what="finances" head />;
   if (!s.user || !s.membership || !access) return <GoHome />;
   return <FinancesPage clubId={s.membership.clubId} clubName={s.membership.clubName} />;
 }
 
 function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }) {
+  const [allOwed, setAllOwed] = useState(false);
   const records = useMoneyNights(clubId);
   const tournaments = useClubTournaments(clubId);
   const players = useAllPlayers();
@@ -67,23 +73,21 @@ function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }
     return [...by.values()].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   }, [nights, live, lists, teamsBy, players]);
 
-  if (!nights) return <div className="center muted">Loading money…</div>;
+  if (!nights) return <Loading what="finances" head />;
   const sum = summarize(nights);
   const people = [...sum.people].sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
   const owedTotal = (owed ?? []).reduce((x, r) => x + r.total, 0);
 
   return (
-    <div className="fin stack" style={{ maxWidth: 620 }}>
-      <div>
-        <div className="label">{clubName}</div>
-        <h1 style={{ fontSize: 26 }}>Finances</h1>
-      </div>
+    <>
+      <PageHead eyebrow={clubName} title="Finances" side={(
+        <div className="hero-side"><b>{egp(Math.abs(sum.profit))}</b><span>EGP {sum.profit < 0 ? "lost" : "profit"} so far</span></div>
+      )} />
 
       <section className="card stack fin-totals">
         <div className="fin-stats">
           <div><span>Collected</span> <b>{egp(sum.collected)}</b></div>
           <div><span>Expenses</span> <b>{egp(sum.expenses)}</b></div>
-          <div className={sum.profit < 0 ? "loss" : ""}><span>{sum.profit < 0 ? "Loss" : "Profit"}</span> <b>{egp(Math.abs(sum.profit))}</b></div>
         </div>
         <div className="fin-lines">
           <div className="fin-line"><span>{FUND_NAME}</span> <b>{egp(sum.fund)}</b></div>
@@ -96,23 +100,26 @@ function FinancesPage({ clubId, clubName }: { clubId: string; clubName: string }
         <h2>Nights</h2>
         {nights.length === 0
           ? <p className="muted small">No money recorded yet. Open a tournament's Money tab to start.</p>
-          : <div className="list">{nights.map((n) => <NightRow key={n.id} n={n} deleted={live ? !live.has(n.id) : false} />)}</div>}
+          : <div className="list rows">{nights.map((n) => <NightRow key={n.id} n={n} deleted={live ? !live.has(n.id) : false} />)}</div>}
       </section>
 
       <section className="card stack fin-owed">
         <h2>Still owed{owed && owed.length > 0 && <span className="muted small"> · {egp(owedTotal)} EGP</span>}</h2>
-        {owed === null ? <p className="muted small">Loading…</p>
+        {owed === null ? <Loading what="who still owes" rows={3} bare />
           : owed.length === 0 ? <p className="muted small">Everyone has paid.</p>
-          : owed.map((r) => (
-              <div key={r.name} className="owed-row">
-                <div className="who"><b>{r.name}</b><div className="muted small">{r.nights.join(", ")}</div></div>
-                <b>{egp(r.total)}</b>
-              </div>
-            ))}
+          : <div className="rows">
+              {(allOwed ? owed : owed.slice(0, OWED_SHOWN)).map((r) => (
+                <div key={r.name} className="owed-row">
+                  <div className="who"><b>{r.name}</b><div className="muted small">{r.nights.join(", ")}</div></div>
+                  <b>{egp(r.total)}</b>
+                </div>
+              ))}
+              {owed.length > OWED_SHOWN && !allOwed && <button type="button" className="more" onClick={() => setAllOwed(true)}>Show all {owed.length}</button>}
+            </div>}
       </section>
 
       <Rules clubId={clubId} />
-    </div>
+    </>
   );
 }
 
@@ -123,7 +130,7 @@ function NightRow({ n, deleted }: { n: MoneyNight; deleted: boolean }) {
   const body = (
     <>
       <div className="fin-night-head"><b>{n.tournamentName || "Untitled night"}</b><span className="muted small">{shortDate(n.date)}</span></div>
-      <div className="small">Collected {egp(collected)} · Expenses {egp(expenses)} · {profit < 0 ? `Loss ${egp(-profit)}` : `Profit ${egp(profit)}`}</div>
+      <div className="small">Collected {egp(collected)} · Expenses {egp(expenses)} · {profit < 0 ? <b className="loss-text">Loss {egp(-profit)}</b> : <b>Profit {egp(profit)}</b>}</div>
       <div className="muted small">{rows.length ? rows.map((r) => `${r.name} ${egp(r.amount)}`).join(" · ") : "Nothing paid out on a loss"}</div>
       {deleted && <div className="muted small">(tournament deleted)</div>}
     </>
@@ -138,7 +145,7 @@ function Rules({ clubId }: { clubId: string }) {
   const [newDay, setNewDay] = useState("");
   const [confirm, setConfirm] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  if (!rules) return <section className="card fin-rules"><p className="muted small">Loading rules…</p></section>;
+  if (!rules) return <Loading what="the profit rules" rows={2} />;
 
   const days = Object.keys(rules.rules).filter((d) => rules.rules[d]?.length).sort();
   const free = WEEKDAYS.map((_, i) => String(i)).filter((d) => !days.includes(d));
@@ -166,7 +173,7 @@ function Rules({ clubId }: { clubId: string }) {
                   </div>
                 </div>
                 {confirm === d && (
-                  <div className="confirm">Remove the {WEEKDAYS[Number(d)]} rule?
+                  <div className="confirm"><span>Remove the {WEEKDAYS[Number(d)]} rule?</span>
                     <button className="btn danger" onClick={() => drop(d)}>Remove</button>
                     <button className="btn" onClick={() => setConfirm(null)}>Keep</button>
                   </div>
@@ -184,7 +191,7 @@ function Rules({ clubId }: { clubId: string }) {
             </label>
             <SplitEditor split={[]} people={people} saveLabel="Save rule" onSave={async (sp) => put(newDay, sp)} onCancel={() => setEditing(null)} />
           </div>
-        : free.length > 0 && <div><button className="btn" onClick={() => { setNewDay(free[0]); setEditing("new"); setConfirm(null); }}>+ Add a rule for a day</button></div>}
+        : free.length > 0 && <div><button className="btn" onClick={() => { setNewDay(free[0]); setEditing("new"); setConfirm(null); }}><Icon name="plus" />Add a rule for a day</button></div>}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { addEntry, addPlayer, clearScores, resetTeams, saveTeamPlayers, setFormat } from "../../data/api";
 import { recentPartners, RECENT_NIGHTS, useAllPlayers, useClubNames, useOnline } from "../../data/hooks";
 import { makeTeams, type MadeTeams } from "../../lib/makeTeams";
@@ -7,6 +7,7 @@ import { clubStanding, START_RATING } from "../../lib/rating";
 import { fromTeams, toPlayerIds, type SeatPlayers } from "../../lib/teamPlayers";
 import { isTypedNight } from "../../lib/nightPlayers";
 import type { Entry, GroupId, Match, Team, TeamsPerGroup, Tournament } from "../../lib/types";
+import Icon from "../Icon";
 import TeamPlayersFields from "../TeamPlayersFields";
 
 /**
@@ -35,12 +36,18 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
       notPaid: new Set(entries.filter((e) => !e.paid).map((e) => e.id)),
     };
   }, [clubPlayers, entries]);
+  const card = useRef<HTMLDivElement>(null);
+  /** The boxes are taller than the phone: when they close, go back to the top of the card, not wherever the page shrinks to. */
+  const closeEdit = () => {
+    setEditing(false);
+    requestAnimationFrame(() => card.current?.scrollIntoView({ block: "start" }));
+  };
   const save = async () => {
     const ids = toPlayerIds(seats, n);
     // Everyone on a team is on the night's list: add anyone picked who isn't (Ruling 3).
     const missing = [...new Set(Object.values(ids).flat())].filter((id) => !lists.on.has(id));
     await saveTeamPlayers(t, ids, missing.length ? { clubId: t.clubId, uid, ids: missing } : undefined);
-    setEditing(false);
+    closeEdit();
     flash("Teams saved");
   };
   const [confirm, setConfirm] = useState<null | "format" | "reset">(null);
@@ -91,23 +98,21 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
   };
 
   return (
-    <div className="card stack">
-      <div className="row" style={{ justifyContent: "space-between" }}>
+    <div className="card stack teams-card" ref={card}>
+      <div className="between">
         <h2>Teams</h2>
-        <div className="row">
-          {allowFormatSwitch && !locked && (
-            <div className="seg" role="group" aria-label="Tournament size">
-              <button type="button" aria-pressed={n === 4} onClick={() => pickFormat(4)}>8 teams</button>
-              <button type="button" aria-pressed={n === 5} onClick={() => pickFormat(5)}>10 teams</button>
-            </div>
-          )}
-          {!editing && <button className="btn" onClick={openEdit}>Edit teams</button>}
-        </div>
+        {!editing && <button className="btn" onClick={openEdit}><Icon name="edit" />Edit teams</button>}
       </div>
+      {allowFormatSwitch && !locked && (
+        <div className="seg wide" role="group" aria-label="Tournament size">
+          <button type="button" aria-pressed={n === 4} onClick={() => pickFormat(4)}>8 teams</button>
+          <button type="button" aria-pressed={n === 5} onClick={() => pickFormat(5)}>10 teams</button>
+        </div>
+      )}
       {canMake && (
         <div className="make">
           <button type="button" className={(made && editing) || teams.some((x) => x.playerIds?.length) ? "btn" : "btn primary"} disabled={making || tooMany > 0 || !clubPlayers} onClick={() => void make()}>
-            {making ? "Making teams…" : made && editing ? "Make different teams" : "Make balanced teams"}
+            <Icon name="shuffle" />{making ? "Making teams…" : made && editing ? "Make different teams" : "Make balanced teams"}
           </button>
           <p className="muted small" role="status">
             {tooMany > 0
@@ -130,12 +135,12 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
         </div>
       )}
       {confirm === "format" && (
-        <div className="confirm">Switch to {wantN * 2} teams? This {[
+        <div className="confirm"><span>Switch to {wantN * 2} teams? This {[
             anyScores && "clears all scores",
             losesPlayers(wantN) && "takes the players off A5 and B5",
-          ].filter(Boolean).join(" and ")}{losesPlayers(wantN) ? "" : ". Players stay"}.
-          <button className="btn danger sm" onClick={() => switchFormat(wantN)}>Switch to {wantN * 2} teams</button>
-          <button className="btn sm" onClick={() => setConfirm(null)}>Cancel</button>
+          ].filter(Boolean).join(" and ")}{losesPlayers(wantN) ? "" : ". Players stay"}.</span>
+          <button className="btn danger" onClick={() => switchFormat(wantN)}>Switch to {wantN * 2} teams</button>
+          <button className="btn" onClick={() => setConfirm(null)}>Cancel</button>
         </div>
       )}
       {editing && (
@@ -146,14 +151,15 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
             onAdd={(name) => addPlayer(t.clubId, uid, name)} />
           <div className="row">
             <button className="btn primary" onClick={() => { save().catch((e) => { console.error(e); flash("Couldn't save the teams. Try again."); }); }}>Save teams</button>
-            <button className="btn" onClick={() => setEditing(false)}>Cancel</button>
-            {locked ? null : confirm !== "reset"
-              ? <button className="btn danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>
-              : <span className="confirm" style={{ marginLeft: "auto" }}>Remove all players and scores?
-                  <button className="btn danger sm" onClick={async () => { await resetTeams(t); setConfirm(null); setSeats({}); setHints({}); flash("Teams reset"); }}>Yes, reset</button>
-                  <button className="btn sm" onClick={() => setConfirm(null)}>Keep</button>
-                </span>}
+            <button className="btn ghost" onClick={closeEdit}>Cancel</button>
+            {!locked && confirm !== "reset" && <button className="btn ghost danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>}
           </div>
+          {!locked && confirm === "reset" && (
+            <div className="confirm"><span>Remove all players and scores?</span>
+              <button className="btn danger" onClick={async () => { await resetTeams(t); setConfirm(null); setSeats({}); setHints({}); flash("Teams reset"); }}>Yes, reset</button>
+              <button className="btn" onClick={() => setConfirm(null)}>Keep</button>
+            </div>
+          )}
           <p className="muted small">Changing a team's players keeps its scores.{locked && " The night is finalized, so the rankings will ask to be recalculated."}</p>
         </>
       )}
@@ -169,10 +175,10 @@ export function ClearScores({ t, matches, flash }: { t: Tournament; matches: Mat
   return (
     <div className="row">
       {!confirm
-        ? <button className="btn ghost" onClick={() => setConfirm(true)} disabled={!anyScores}>Clear all scores</button>
-        : <span className="confirm">Clear every score in this tournament?
-            <button className="btn danger sm" onClick={async () => { await clearScores(t); setConfirm(false); flash("Scores cleared"); }}>Yes, clear</button>
-            <button className="btn sm" onClick={() => setConfirm(false)}>Cancel</button>
+        ? <button className="btn ghost danger" onClick={() => setConfirm(true)} disabled={!anyScores}><Icon name="trash" />Clear all scores</button>
+        : <span className="confirm"><span>Clear every score in this tournament?</span>
+            <button className="btn danger" onClick={async () => { await clearScores(t); setConfirm(false); flash("Scores cleared"); }}>Yes, clear</button>
+            <button className="btn" onClick={() => setConfirm(false)}>Cancel</button>
           </span>}
     </div>
   );
