@@ -175,9 +175,8 @@ input[type=text], input[type=email], input[type=date], input[type=time], input[t
 /* Hero */
 .hero { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: end; }
 .hero h1 { font-size: 30px; font-weight: 800; line-height: 1.1; }
-.progress { min-width: 170px; }
-.progress b { font: 800 20px var(--display); font-variant-numeric: tabular-nums; }
-.bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin-top: 6px; }
+.progress { flex: 1 1 200px; display: flex; align-items: center; gap: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--gold); transition: width .3s; }
 
 /* Tabs */
@@ -205,10 +204,14 @@ button.slot-head {
 .slot-head .chev { flex: none; color: var(--muted); transition: transform .15s; }
 .slot-head[aria-expanded="false"] .chev { transform: rotate(-90deg); }
 .slot-head .time { font: 800 22px var(--display); font-variant-numeric: tabular-nums; }
-.slot-head .rest { margin-left: auto; font-size: 13px; color: var(--muted); }
+.slot-head .rest { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+.now-pill { align-self: center; padding: 3px 10px; border-radius: 999px; background: var(--gold); color: var(--gold-ink); font-size: 12px; font-weight: 700; }
 .matches { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px; }
 .match { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: grid; gap: 8px; }
 .match.done { border-color: color-mix(in srgb, var(--good) 55%, var(--line)); }
+.match.mine { border-color: var(--gold); box-shadow: inset 0 0 0 1px var(--gold); }
+.you { margin-right: 8px; padding: 2px 8px; border-radius: 999px; background: var(--gold); color: var(--gold-ink); font-size: 11px; }
+tr.me td.team { box-shadow: inset 4px 0 0 var(--gold); font-weight: 700; }
 .mtop { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .chip { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #fff; padding: 3px 9px; border-radius: 999px; }
 .chip.A { background: var(--ga); } .chip.B { background: var(--gb); } .chip.C { background: var(--gc); } .chip.D { background: var(--gd); } .chip.ko { background: var(--gold); color: var(--gold-ink); }
@@ -268,7 +271,26 @@ tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .ko-list .ko-score { font-weight: 700; font-variant-numeric: tabular-nums; }
 .champ { background: var(--navy); color: #fff; border-radius: var(--radius); padding: 18px 20px; display: flex; gap: 14px; align-items: center; }
 .champ small { color: var(--gold); font-weight: 700; letter-spacing: .12em; text-transform: uppercase; font-size: 12px; }
-.champ b { display: block; font: 800 24px var(--display); }
+.champ b { display: block; font: 800 22px/1.2 var(--display); }
+.champ-final { display: block; margin-top: 4px; font-size: 13px; color: rgba(255, 255, 255, .75); }
+:root[data-theme="dark"] .champ { border: 1px solid var(--gold); }
+
+/* "Your matches" */
+.me-pick { display: grid; grid-template-columns: 1fr minmax(0, 1fr); align-items: center; gap: 12px; padding: 10px 10px 10px 16px; font-weight: 600; font-size: 14px; }
+.me-card { display: grid; gap: 8px; padding-bottom: 4px; }
+.me-head { display: flex; justify-content: space-between; align-items: start; gap: 8px; }
+.me-head > div { min-width: 0; overflow-wrap: anywhere; }
+.me-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.me-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.me-list li + li { border-top: 1px solid var(--line); }
+.me-list li.next { padding: 10px 12px; border: 1px solid var(--gold); border-radius: 12px; background: var(--qual); }
+.me-list li.next + li { border-top: 0; }
+.me-when { flex: 0 0 74px; display: grid; font-size: 13px; color: var(--muted); }
+.me-when b { font: 800 15px var(--display); color: var(--fg); font-variant-numeric: tabular-nums; }
+.me-who { flex: 1; min-width: 0; display: grid; overflow-wrap: anywhere; }
+.me-res { flex: none; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.me-res.won { color: var(--good); }
+.me-more { min-height: 44px; margin: 0 -16px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--fg); font-weight: 600; font-size: 14px; cursor: pointer; }
 .trophy { width: 44px; height: 44px; border-radius: 50%; background: var(--gold); display: grid; place-items: center; color: var(--gold-ink); font: 800 18px var(--display); flex: none; }
 
 .teamcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }

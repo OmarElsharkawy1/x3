@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { saveScore, saveTiebreak, type NightRef } from "../../data/api";
 import { hasResult } from "../../lib/standings";
 import { labelFor } from "../../lib/teamPlayers";
 import type { Match } from "../../lib/types";
-import { teamName, type Labels } from "./shared";
+import { MyTeam, teamName, type Labels } from "./shared";
 
 /**
  * One match: two teams (full names on two lines), games per side, and for admins score boxes.
@@ -18,6 +18,8 @@ export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdm
 }) {
   const [draft, setDraft] = useState<Partial<Record<1 | 2, string>>>({});
   const [err, setErr] = useState<string | null>(null);
+  const myTeam = useContext(MyTeam);
+  const mine = Boolean(myTeam && (t1 === myTeam || t2 === myTeam));
   const ko = m.stage !== "group";
   const ready = Boolean(t1 && t2);
   const done = hasResult(m);
@@ -30,7 +32,10 @@ export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdm
   const status = done ? "Final score" : ready ? (isAdmin ? "Enter games" : "Not played yet") : waiting ?? "";
   const toVal = (raw: string) => (raw === "" ? null : Math.max(0, Math.min(99, Math.floor(+raw))));
   const saved = (k: 1 | 2) => (k === 1 ? m.score1 : m.score2);
-  const save = (k: 1 | 2, v: number | null) => saveScore(t, m, k, v, uid, ko ? [t1, t2] : undefined).catch(console.error);
+  // Offline this waits quietly and sends later. It fails only when the database refuses it, and the old score comes back.
+  const refused = (e: unknown) => { console.error(e); setDraft({}); setErr("That wasn't saved. Check you're still an organizer of this club, then try again."); };
+  const save = (k: 1 | 2, v: number | null) => saveScore(t, m, k, v, uid, ko ? [t1, t2] : undefined).catch(refused);
+  const tiebreak = (winner: 1 | 2) => saveTiebreak(t, m, winner, uid).catch(refused);
   // Drop a typed value once the match's saved score equals it.
   useEffect(() => {
     setDraft((d) => {
@@ -42,6 +47,7 @@ export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdm
   const set = (side: 1 | 2, raw: string) => {
     const v = toVal(raw);
     if (raw !== "" && Number.isNaN(v)) return;
+    setErr(null);
     if (!scoreError) { save(side, v); return; }
     const next = { ...draft, [side]: raw };
     const cur = (k: 1 | 2) => (next[k] !== undefined ? toVal(next[k]!) : saved(k));
@@ -70,16 +76,16 @@ export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdm
     );
   };
   return (
-    <div className={`match ${done ? "done" : ""}`}>
-      <div className="mtop"><span className={`chip ${chip}`}>{label}</span><span className="status">{status}</span></div>
+    <div className={`match${done ? " done" : ""}${mine ? " mine" : ""}`}>
+      <div className="mtop"><span className={`chip ${chip}`}>{label}</span><span className="status">{mine && <b className="you">You</b>}{status}</span></div>
       {side(1, t1, w1, ph?.[0])}
       {side(2, t2, w2, ph?.[1])}
       {err && isAdmin && <div className="err-text" role="alert">{err}</div>}
       {ko && done && m.score1 === m.score2 && ready && (
         <div className="tb">
           {isAdmin ? <>Level on games. Who won the tiebreak?
-            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => saveTiebreak(t, m, 1, uid)}>{teamName(labels, t1)}</button>
-            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => saveTiebreak(t, m, 2, uid)}>{teamName(labels, t2)}</button>
+            <button className={m.tiebreakWinner === 1 ? "on" : ""} onClick={() => tiebreak(1)}>{teamName(labels, t1)}</button>
+            <button className={m.tiebreakWinner === 2 ? "on" : ""} onClick={() => tiebreak(2)}>{teamName(labels, t2)}</button>
           </> : m.tiebreakWinner ? <>Won on tiebreak</> : <>Level on games, tiebreak pending</>}
         </div>
       )}

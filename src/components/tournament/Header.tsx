@@ -40,15 +40,12 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
         <div>
           <div className="label">{dateStr}</div>
           <h1>{t.name}</h1>
-          <div className="muted small">
-            {subtitle} · 4 courts · {t.matchMinutes}-min matches ·{" "}
-            {slotTime(t.startTime, t.matchMinutes, 0)} – {endTime}
-          </div>
+          <div className="muted small">{slotTime(t.startTime, t.matchMinutes, 0)} – {endTime} · {t.matchMinutes}-min matches</div>
+          <div className="muted small">{subtitle} · 4 courts</div>
         </div>
         <div className="progress">
-          <div className="label">Matches played</div>
-          <b>{played} / {total}</b>
           <div className="bar"><i style={{ width: `${(played / total) * 100}%` }} /></div>
+          <span className="small"><b>{played}</b> of {total} played</span>
         </div>
       </div>
       <div className="row">

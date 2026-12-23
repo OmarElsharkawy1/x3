@@ -4,7 +4,8 @@ import { UpLink } from "../../nav";
 import type { Match, Team, Tournament } from "../../lib/types";
 import Header from "./Header";
 import RatingsBar, { StaleBanner } from "./RatingsBar";
-import type { Labels } from "./shared";
+import { useMe } from "../../lib/me";
+import { MyTeam, type Labels } from "./shared";
 
 export type Tab = "matches" | "standings" | "teams" | "money";
 const TABS: Tab[] = ["matches", "standings", "teams", "money"];
@@ -21,13 +22,15 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
   const [tab, setTab] = useState<Tab>(() => (TABS.includes(location.hash.slice(1) as Tab) ? location.hash.slice(1) as Tab : "matches"));
   const [toast, setToast] = useState<string | null>(null);
   const [rating, setRating] = useState(false); // a finalize or undo is running on this device
+  const me = useMe();
+  const myTeam = (me && teams.find((x) => x.slot <= t.teamsPerGroup && x.playerIds?.includes(me))?.id) || null;
   const go = (x: Tab) => { setTab(x); history.replaceState(history.state, "", `#${x}`); };
   const tabs = canMoney ? TABS : TABS.filter((x) => x !== "money");
   const shown: Tab = tabs.includes(tab) ? tab : "matches";
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
   return (
-    <>
+    <MyTeam.Provider value={myTeam}>
       <Header t={t} teams={teams} matches={matches} labels={labels} isAdmin={isAdmin} flash={flash} subtitle={subtitle} endTime={endTime} />
       {isAdmin && <StaleBanner t={t} flash={flash} hidden={rating} />}
       <div className="tabs" role="tablist">
@@ -44,6 +47,6 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
         </p>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}
-    </>
+    </MyTeam.Provider>
   );
 }
