@@ -9,7 +9,9 @@ import { withTimeout } from "../lib/timeout";
 import { forgetClubs, rememberClubs, rememberedClubs } from "../lib/myClubs";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
 import { clubRanking, type StoredEvent } from "../lib/rating";
-import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
+import { setMe } from "../lib/me";
+import { nightToday } from "../lib/signup";
+import type { Account, Application, Entry, Gender, Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
   loading: boolean;
@@ -20,6 +22,13 @@ export interface Session {
   memberships: Membership[];
   /** Shows another of your clubs; remembered on your record. Works offline. */
   switchClub: (clubId: string) => void;
+  /** Your player account, null when you haven't signed up; undefined while this phone doesn't know. */
+  account: Account | null | undefined;
+  /**
+   * The server has said, since the app opened, that you're an organizer of the current club. This phone may still
+   * remember a club you were removed from: ask for what only organizers may read once this is true, not before.
+   */
+  confirmed: boolean;
   error: string | null;
 }
 
@@ -79,7 +88,107 @@ export function useSession(): Session {
     }
   }, [user, clubs]);
 
-  return { loading, user, membership: clubs.current, memberships: clubs.all, switchClub, error };
+  // Signed in as a player: "Your matches" and "You" on the ranking are theirs, with nothing to pick.
+  const account = useOne<Account>(user && `accounts/${user.uid}`);
+  const player = account?.status === "approved" ? account.playerId : null;
+  useEffect(() => { if (player) setMe(player); }, [player]);
+
+  // A listener, so it comes right by itself when a phone that opened with no signal gets one.
+  const seat = user && clubs.current ? `clubs/${clubs.current.clubId}/admins/${user.uid}` : null;
+  const [seen, setSeen] = useState<string | null>(null);
+  useEffect(() => {
+    if (!seat) return;
+    return onSnapshot(doc(db, seat), { includeMetadataChanges: true },
+      (s) => { if (!s.metadata.fromCache) setSeen(s.exists() ? seat : null); }, (e) => { console.error(e); setSeen(null); });
+  }, [seat]);
+
+  return { loading, user, membership: clubs.current, memberships: clubs.all, switchClub, account, confirmed: seat !== null && seen === seat, error };
+}
+
+/** One document, live. null when there's none; undefined while loading, or when this phone has no copy and no signal to ask. */
+export function useOne<T extends { id: string }>(path: string | null | undefined): T | null | undefined {
+  const [got, setGot] = useState<{ path: string; value: T | null }>();
+  useEffect(() => {
+    if (!path) return;
+    return onSnapshot(doc(db, path), { includeMetadataChanges: true }, (s) => {
+      if (!s.exists() && s.metadata.fromCache && !s.metadata.hasPendingWrites) return; // the phone doesn't know
+      setGot({ path, value: s.exists() ? { id: s.id, ...s.data() } as unknown as T : null });
+    }, (e) => console.error(e));
+  }, [path]);
+  return path && got?.path === path ? got.value : undefined;
+}
+
+/* ---------- Player accounts, and asking for a place ---------- */
+
+const byTime = (a: { askedAt?: unknown }, b: { askedAt?: unknown }) => {
+  const at = (x: { askedAt?: unknown }) => (x.askedAt as { toMillis(): number } | null)?.toMillis() ?? Infinity;
+  return at(a) === at(b) ? 0 : at(a) - at(b);
+};
+
+/** Accounts waiting for an organizer, the first to ask first. null while loading. */
+export function useWaitingAccounts(on: boolean): Account[] | null {
+  const [list, setList] = useState<Account[] | null>(null);
+  useEffect(() => {
+    if (!on) { setList(null); return; }
+    return onSnapshot(query(collection(db, "accounts"), where("status", "==", "waiting")),
+      (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Account).sort(byTime)),
+      (e) => { console.error(e); setList([]); });
+  }, [on]);
+  return list;
+}
+
+/** Who's male and who's female, for organizers: player id → "m" or "f". Empty while loading. */
+export function useGenders(on: boolean): Map<string, Gender> {
+  const [map, setMap] = useState<Map<string, Gender>>(new Map());
+  useEffect(() => {
+    if (!on) return;
+    return listenWhole("playerPrivate", collection(db, "playerPrivate"),
+      (s) => setMap(new Map(s.docs.map((d) => [d.id, d.data().gender as Gender]))), (e) => console.error(e));
+  }, [on]);
+  return map;
+}
+
+/** Everyone who asked for a place on a night, for its organizers. null while loading. */
+export function useApplications(tid: string, on: boolean): Application[] | null {
+  const [list, setList] = useState<Application[] | null>(null);
+  useEffect(() => {
+    if (!on) { setList(null); return; }
+    return onSnapshot(collection(db, "tournaments", tid, "applications"),
+      (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Application)),
+      (e) => { console.error(e); setList([]); });
+  }, [tid, on]);
+  return list;
+}
+
+export interface MyNight { t: Tournament; entry: Entry | null; application: Application | null }
+/** Where a player stands with each of these nights: on its list, or asking. null while loading. */
+export function useMyNights(nights: Tournament[] | null, playerId: string): MyNight[] | null {
+  const [docs, setDocs] = useState<Record<string, unknown>>({});
+  const ids = nights?.map((t) => t.id).join(",") ?? "";
+  useEffect(() => {
+    const stops = (ids ? ids.split(",") : []).flatMap((tid) => ["entries", "applications"].map((kind) => {
+      const key = `${tid}/${kind}/${playerId}`;
+      const set = (value: unknown) => setDocs((d) => ({ ...d, [key]: value }));
+      return onSnapshot(doc(db, "tournaments", tid, kind, playerId), (s) => set(s.exists() ? { id: s.id, ...s.data() } : null), (e) => { console.error(e); set(null); });
+    }));
+    return () => stops.forEach((stop) => stop());
+  }, [ids, playerId]);
+  if (!nights) return null;
+  const of = (tid: string, kind: string) => docs[`${tid}/${kind}/${playerId}`];
+  if (nights.some((t) => of(t.id, "entries") === undefined || of(t.id, "applications") === undefined)) return null;
+  return nights.map((t) => ({ t, entry: of(t.id, "entries") as Entry | null, application: of(t.id, "applications") as Application | null }));
+}
+
+/** Nights still to come, soonest first, whichever club runs them. null while loading. */
+export function useComingNights(on = true): Tournament[] | null {
+  const [list, setList] = useState<Tournament[] | null>(null);
+  useEffect(() => {
+    if (!on) { setList(null); return; }
+    return onSnapshot(query(collection(db, "tournaments"), where("date", ">=", nightToday(new Date())), orderBy("date")),
+      (s) => setList(s.docs.map((d) => ({ id: d.id, ...d.data() }) as Tournament)),
+      (e) => { console.error(e); setList([]); });
+  }, [on]);
+  return list;
 }
 
 export function friendlyAuthError(e: any): string {

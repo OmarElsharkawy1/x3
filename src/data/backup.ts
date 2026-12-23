@@ -14,7 +14,7 @@ function plain(v: unknown): Json {
 
 /**
  * Everything the club's owner may read, as path → document: the club, its admins and invites, every night with its
- * teams, matches and player list, the shared players, the club's rating events, and the money where it has Finances.
+ * teams, matches, player list and requests, the shared players and their accounts, the club's rating events, and the money where it has Finances.
  * Read from the server, never the phone's cache, so it's complete or it fails. Restoring is a job by hand (docs/DATA_MODEL.md).
  */
 export async function readBackup(clubId: string, finances: boolean): Promise<Backup> {
@@ -34,11 +34,11 @@ export async function readBackup(clubId: string, finances: boolean): Promise<Bac
     one("clubs", clubId), one("clubNames", clubId), one("ratings", "state"),
     all(club("admins")), all(query(collection(db, "invites"), where("clubId", "==", clubId))),
     ...(finances ? [all(club("money")), all(club("moneySettings")), all(club("moneyAccess"))] : []),
-    all(collection(db, "players")),
+    all(collection(db, "players")), all(collection(db, "playerPrivate")), all(collection(db, "accounts")),
     all(query(collectionGroup(db, "entries"), where("clubId", "==", clubId))),
     // By date, which has the index a search across players needs.
     all(query(collectionGroup(db, "ratingEvents"), where("date", ">=", "")), (e) => e.clubId === clubId),
-    ...nights.flatMap((n) => [all(collection(n.ref, "teams")), all(collection(n.ref, "matches"))]),
+    ...nights.flatMap((n) => [all(collection(n.ref, "teams")), all(collection(n.ref, "matches")), all(collection(n.ref, "applications"))]),
   ]);
   return { app: "x3-padel", version: 1, clubId, madeAt: new Date().toISOString(), documents };
 }

@@ -36,7 +36,7 @@ export default function CupPage({ players, entries, unsent, canMoney, signedIn, 
         {tab === "standings" && <Standings {...p} b={b} />}
         {tab === "teams" && (
           <div className="stack wide">
-            <NightPlayers t={p.t} teams={p.teams} entries={entries} isAdmin={p.isAdmin} uid={p.uid} flash={flash} />
+            <NightPlayers t={p.t} teams={p.teams} matches={p.matches} entries={entries} isAdmin={p.isAdmin} uid={p.uid} flash={flash} />
             {p.isAdmin && <TeamsEditor t={p.t} teams={p.teams} matches={p.matches} entries={entries} groups={CUP_GROUPS} n={3} uid={p.uid} flash={flash} allowFormatSwitch={false} />}
             <TeamSchedule t={p.t} teams={p.teams} groups={CUP_GROUPS} n={3} matches={p.matches} labels={p.labels} />
             {p.isAdmin && <ClearScores t={p.t} matches={p.matches} flash={flash} />}

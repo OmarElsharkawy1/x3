@@ -22,7 +22,8 @@ test("someone removed as an organizer loses the organizer screens when the app c
   await expect(page.getByText("Thursday Night")).toBeVisible();
   await drop(`clubs/x3/admins/${omar}`);
   await page.goto("/");
-  await expect(page.getByText("You're not an organizer yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Play with us" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "New tournament" })).toHaveCount(0);
   expect(await read(`clubs/x3/admins/${omar}`)).toBeNull();
 });
 

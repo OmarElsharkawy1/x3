@@ -89,7 +89,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
   const make = async () => {
     setMaking(true);
     const recent = await recentPartners(t);
-    const rated = lists.night.map((p) => ({ id: p.id, rating: clubStanding(p, t.clubId)?.rating ?? START_RATING }));
+    const rated = lists.night.map((p) => ({ id: p.id, rating: clubStanding(p, t.clubId)?.rating ?? START_RATING, side: p.side }));
     const r = makeTeams(rated, groups, n, recent ?? new Set());
     const d = getDraft(t.id);
     putDraft(t.id, {
@@ -153,10 +153,11 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
                     {!made.checked ? "Couldn't check who were partners recently: that needs a connection." : made.repeats.length
                       ? `${made.repeats.map(([a, b]) => `${nameOf(a)} and ${nameOf(b)}`).join("; ")} were partners recently.`
                       : `Nobody has a partner from the last ${RECENT_NIGHTS} nights.`}{" "}
+                    {Boolean(made.sameSide?.length) && `${made.sameSide.map(([a, b]) => `${nameOf(a)} and ${nameOf(b)}`).join("; ")} play the same side. `}
                     {made.left > 0 && `${made.left} place${made.left === 1 ? " is" : "s are"} still empty. `}
                     Change anyone you like, then save.
                   </>
-                : "Pairs strong players with weaker ones, evens out the groups and splits up recent partners. You check them before saving."}
+                : "Pairs strong players with weaker ones and a right with a left, evens out the groups and splits up recent partners. You check them before saving."}
           </p>
         </div>
       )}

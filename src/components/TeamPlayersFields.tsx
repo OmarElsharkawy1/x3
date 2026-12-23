@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import PlayerPicker from "./PlayerPicker";
 import { takenBy, type SeatPlayers } from "../lib/teamPlayers";
+import { sameSide } from "../lib/signup";
 import type { GroupId, Player, TeamsPerGroup } from "../lib/types";
 import { GROUP_COLOR } from "./tournament/shared";
 
@@ -35,6 +36,7 @@ export default function TeamPlayersFields({ n, groups = ["A", "B"], values, onCh
                 next[box] = id;
                 return { ...prev, [seat]: next };
               });
+            const [one, two] = pair.map((id) => (players.find((p) => p.id === id) ?? others?.find((p) => p.id === id))?.side);
             return (
               <div key={seat} className="seat">
                 <span className="seatid">{seat}</span>
@@ -45,6 +47,7 @@ export default function TeamPlayersFields({ n, groups = ["A", "B"], values, onCh
                       taken={takenBy(values, n, seat, box)} loading={loading} online={online}
                       onChange={(id) => set(box, id)} onAdd={onAdd} />
                   ))}
+                  {sameSide(one, two) && <span className="muted small">Both play {one}</span>}
                   {hints?.[seat] && <span className="muted small">was: {hints[seat]}</span>}
                 </div>
               </div>

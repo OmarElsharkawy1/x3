@@ -22,6 +22,7 @@ const NewTournament = lazy(() => import("./pages/NewTournament"));
 const Admins = lazy(() => import("./pages/Admins"));
 const Players = lazy(() => import("./pages/Players"));
 const Finances = lazy(() => import("./pages/Finances"));
+const PlayerHome = lazy(() => import("./pages/PlayerHome"));
 
 export default function App() {
   const session = useSession();
@@ -84,6 +85,7 @@ export default function App() {
           <Route path="/admins" element={<Admins />} />
           <Route path="/players" element={<Players />} />
           <Route path="/finances" element={<Finances />} />
+          <Route path="/me" element={<PlayerHome />} />
           <Route path="/rankings" element={<RankingsPicker />} />
           <Route path="/rankings/c/:clubId" element={<ClubRankings />} />
           <Route path="/rankings/c/:clubId/p/:playerId" element={<PlayerHistory />} />

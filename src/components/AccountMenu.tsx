@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useNav } from "../nav";
 import type { User } from "firebase/auth";
 import { signOut, type Membership } from "../data/api";
@@ -120,6 +120,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
               </div>
             </div>
           )}
+          <Link className="acct-link" to="/me"><Icon name="racket" />Your player profile</Link>
           <div className="acct-sec">
             <div className="acct-label" id="acct-appearance">Appearance</div>
             <div className="seg" role="group" aria-labelledby="acct-appearance">

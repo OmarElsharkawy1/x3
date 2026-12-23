@@ -15,6 +15,7 @@ const val = (v: unknown): Data =>
   : typeof v === "string" ? { stringValue: v }
   : typeof v === "number" ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v })
   : typeof v === "boolean" ? { booleanValue: v }
+  : v instanceof Date ? { timestampValue: v.toISOString() }
   : Array.isArray(v) ? { arrayValue: { values: v.map(val) } }
   : { mapValue: { fields: fieldsOf(v as Data) } };
 const fieldsOf = (o: Data): Data => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)]));
@@ -22,6 +23,7 @@ const plain = (v: any): any => {
   const [k, x] = Object.entries(v)[0] as [string, any];
   return k === "integerValue" ? Number(x)
     : k === "arrayValue" ? (x.values ?? []).map(plain)
+    : k === "timestampValue" ? new Date(x)
     : k === "mapValue" ? Object.fromEntries(Object.entries(x.fields ?? {}).map(([a, b]) => [a, plain(b)]))
     : x;
 };
@@ -79,6 +81,24 @@ export async function seedClub() {
   return uid;
 }
 
+type Ask = { playerId?: string; name?: string; gender?: string; side?: string; tid?: string; askedAt?: Date };
+/** Someone who signed up and waits for an organizer. */
+export const askDoc = (o: Ask & { email: string; displayName: string }): Data => ({
+  displayName: o.displayName, email: o.email, status: "waiting", playerId: o.playerId ?? null, name: o.name ?? null,
+  gender: o.gender ?? "m", side: o.side ?? "right", tid: o.tid ?? null, askedAt: o.askedAt ?? new Date(),
+});
+/** A player on the list whose account an organizer has approved. */
+export async function linkPlayer(uid: string, playerId: string, o: { side?: string; gender?: string } = {}) {
+  await patch(`players/${playerId}`, { uid, side: o.side ?? "right" });
+  await put({
+    [`accounts/${uid}`]: { displayName: "A Player", email: "player@example.com", status: "approved", playerId, name: null, tid: null },
+    [`playerPrivate/${playerId}`]: { gender: o.gender ?? "m" },
+  });
+}
+/** A linked player's request for a place. */
+export const askedFor = (tid: string, playerId: string, uid: string, at = new Date()) =>
+  put({ [`tournaments/${tid}/applications/${playerId}`]: { uid, clubId: "x3", tid, status: "applied", askedAt: at } });
+
 /** ROUNDS for 4 teams a group (src/lib/schedule.ts). */
 const PAIRS = [[[1, 2], [3, 4]], [[1, 3], [2, 4]], [[1, 4], [2, 3]]];
 type Score = [number | null, number | null];
@@ -87,11 +107,11 @@ type Score = [number | null, number | null];
  * Everyone on a team is on the list; `paid` lists who has paid.
  */
 export async function seedNight(id: string, o: {
-  name?: string; date: string; startTime?: string; teams?: boolean; onList?: number; paid?: string[]; scores?: Record<string, Score>;
+  name?: string; date: string; startTime?: string; teams?: boolean; onList?: number; paid?: string[]; scores?: Record<string, Score>; open?: boolean;
 }) {
   const docs: Record<string, Data> = {
     [`tournaments/${id}`]: { clubId: "x3", name: o.name ?? "Test Night", date: o.date, startTime: o.startTime ?? "21:00", matchMinutes: 20, courts: 4,
-      teamsPerGroup: 4, status: "active", knockoutCourts: { sf1: 2, sf2: 3, final: 2 }, createdBy: "seed" },
+      teamsPerGroup: 4, status: "active", knockoutCourts: { sf1: 2, sf2: 3, final: 2 }, createdBy: "seed", ...(o.open && { registration: "open" }) },
   };
   let k = 1;
   for (const g of ["A", "B"]) for (let s = 1; s <= 5; s++) {
@@ -138,8 +158,17 @@ export async function signIn(page: Page, who = OMAR) {
   await page.waitForFunction(() => Boolean((window as any).x3DevSignIn));
   await page.evaluate((w) => (window as any).x3DevSignIn(w.email, w.name), who);
   await page.getByRole("button", { name: /account/i }).waitFor();
-  await page.getByRole("heading", { name: "Tournaments" }).waitFor();
+  await page.getByRole("heading", { name: "Tournaments", exact: true }).waitFor();
 }
+/** Signs in as someone who isn't an organizer, wherever the page is. */
+export async function signInAs(page: Page, who: { email: string; name: string }): Promise<string> {
+  await page.waitForFunction(() => Boolean((window as any).x3DevSignIn));
+  return page.evaluate((w) => (window as any).x3DevSignIn(w.email, w.name), who);
+}
+/** A day from today in Cairo, as "YYYY-MM-DD". */
+export const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
+/** Changes fields of a document behind the app's back, keeping the rest. */
+export const patch = async (path: string, data: Data) => put({ [path]: { ...(await read(path)), ...data } });
 /** No signal: the app's own files still load (the service worker's job in production), the database never answers. */
 export async function goOffline(ctx: BrowserContext) {
   await ctx.route(/127\.0\.0\.1:(8080|9099)/, (r) => r.abort());

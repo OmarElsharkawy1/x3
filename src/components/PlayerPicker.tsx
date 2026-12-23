@@ -3,6 +3,7 @@ import { NameTakenError } from "../data/api";
 import Icon from "./Icon";
 import { enterPick, nightPickerOptions, pickerOptions } from "../lib/names";
 import { ServerTimeoutError } from "../lib/timeout";
+import { SIDE_NAMES } from "../lib/signup";
 import type { Player } from "../lib/types";
 
 /**
@@ -35,10 +36,12 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
 
   if (value) {
-    const name = (players.find((p) => p.id === value) ?? others?.find((p) => p.id === value))?.name ?? takenName?.name ?? "…";
+    const picked = players.find((p) => p.id === value) ?? others?.find((p) => p.id === value);
+    const name = picked?.name ?? takenName?.name ?? "…";
+    const notes = [picked?.side && SIDE_NAMES[picked.side], notPaid?.has(value) && "not paid"].filter(Boolean);
     return (
       <div className="picked">
-        <span>{name}{notPaid?.has(value) && <> <span className="small why">not paid</span></>}</span>
+        <span>{name}{notes.length > 0 && <> <span className="small why">{notes.join(" · ")}</span></>}</span>
         <button type="button" className="x" aria-label={`Remove ${name}`} onClick={() => onChange(null)}><Icon name="close" size={18} /></button>
       </div>
     );
@@ -75,7 +78,7 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
     return (
       <button key={p.id} type="button" className="opt" aria-disabled={seat ? true : undefined}
         onPointerDown={keep} onMouseDown={keep} onClick={() => { if (!seat) pick(p.id); }}>
-        <span>{p.name}</span>
+        <span>{p.name}{p.side && <> <span className="small why">{SIDE_NAMES[p.side]}</span></>}</span>
         {seat ? <span className="small">{takenLabel(seat)}</span> : notPaid?.has(p.id) && <span className="small why">not paid</span>}
       </button>
     );

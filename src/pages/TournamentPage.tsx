@@ -144,7 +144,7 @@ function TeamsTab({ t, teams, matches, entries, labels, isAdmin, uid, flash }: {
 }) {
   return (
     <div className="stack wide">
-      <NightPlayers t={t} teams={teams} entries={entries} isAdmin={isAdmin} uid={uid} flash={flash} />
+      <NightPlayers t={t} teams={teams} matches={matches} entries={entries} isAdmin={isAdmin} uid={uid} flash={flash} />
       {isAdmin && <TeamsEditor t={t} teams={teams} matches={matches} entries={entries} groups={["A", "B"]} n={t.teamsPerGroup} uid={uid} flash={flash} allowFormatSwitch />}
       <TeamSchedule t={t} teams={teams} groups={["A", "B"]} n={t.teamsPerGroup} matches={matches} labels={labels} />
       {isAdmin && <ClearScores t={t} matches={matches} flash={flash} />}

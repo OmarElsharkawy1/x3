@@ -2,30 +2,37 @@ import { useTitle } from "../lib/useTitle";
 import { useState } from "react";
 import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
-import { membershipFor, useAllPlayers, useOnline } from "../data/hooks";
-import { addPlayer, deletePlayer, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
+import { membershipFor, useAllPlayers, useGenders, useOnline, useWaitingAccounts } from "../data/hooks";
+import { addPlayer, deletePlayer, disconnectAccount, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
 import { checkName, checkNickname, nameKey, pickerOptions, shortName, tidyName } from "../lib/names";
 import { clubStanding } from "../lib/rating";
 import { ServerTimeoutError } from "../lib/timeout";
-import type { Player } from "../lib/types";
+import { GENDER_NAMES, SIDE_NAMES } from "../lib/signup";
+import type { Gender, Player, Side } from "../lib/types";
+import AccountRequest from "../components/AccountRequest";
+import { GenderChoice, SideChoice } from "../components/Choice";
 import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import PageHead from "../components/PageHead";
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** The one player list every club shares (admins only): add, rename or give a nickname, and delete players your clubs added. */
+/** The one player list every club shares (admins only): approve new accounts, add, edit (name, nickname, side, male or female), and delete players your clubs added. */
 export default function Players() {
   useTitle("Players");
   const s = useSessionContext();
   const players = useAllPlayers();
+  const waiting = useWaitingAccounts(s.confirmed);
+  const genders = useGenders(s.confirmed);
+  const [said, setSaid] = useState<string | null>(null); // what happened to the last account
   const online = useOnline();
   const [newName, setNewName] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [addMsg, setAddMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [q, setQ] = useState("");
-  const [renaming, setRenaming] = useState<{ id: string; text: string; nick: string } | null>(null); // the Name & nickname form
+  const [renaming, setRenaming] = useState<{ id: string; text: string; nick: string; side: Side | null; gender: Gender | null } | null>(null); // the Edit details form
+  const [unlinking, setUnlinking] = useState<string | null>(null); // asking before disconnecting their account
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null); // the row whose Rename and Delete are showing
   const [rowMsg, setRowMsg] = useState<{ id: string; text: string } | null>(null);
@@ -39,6 +46,14 @@ export default function Players() {
   const rated = (p: Player) => {
     const here = clubStanding(p, clubId);
     return here ? `${Math.round(here.rating)} · ${here.ratedMatches} ${here.ratedMatches === 1 ? "match" : "matches"}` : "Not rated here yet";
+  };
+  const plays = (p: Player) => {
+    const gender = genders.get(p.id);
+    return [p.side && SIDE_NAMES[p.side], gender && GENDER_NAMES[gender]].filter(Boolean).join(" · ");
+  };
+  const unlink = async (p: Player) => {
+    setUnlinking(null);
+    try { await disconnectAccount(p); } catch (e) { console.error(e); setRowMsg({ id: p.id, text: "Couldn't disconnect. Check your connection and try again." }); }
   };
 
   // Live feedback on the name being added.
@@ -68,7 +83,7 @@ export default function Players() {
     const problem = checkName(renaming.text) ?? checkNickname(renaming.nick, list, p.id);
     if (problem) { setRowMsg({ id: p.id, text: problem }); return; }
     try {
-      await renamePlayer(p, renaming.text, clubId, renaming.nick);
+      await renamePlayer(p, renaming.text, clubId, renaming.nick, { side: renaming.side, gender: renaming.gender });
       setRenaming(null); setRowMsg(null); setOpenId(null);
     } catch (e) {
       if (e instanceof NameTakenError) setRowMsg({ id: p.id, text: `${nameOf(e.playerId, tidyName(renaming.text))} already has that name.` });
@@ -118,6 +133,15 @@ export default function Players() {
         </div>
       </form>}
 
+      {players && Boolean(waiting?.length) && (
+        <section className="card registration" aria-label="New accounts">
+          <h2>{waiting!.length} {waiting!.length === 1 ? "account" : "accounts"} waiting</h2>
+          <p className="muted small">They signed up to play. Check that they're who they say, once: their matches and ranking go with the name. It doesn't make them an organizer.</p>
+          {waiting!.map((a) => <AccountRequest key={a.id} a={a} players={list} say={setSaid} />)}
+        </section>
+      )}
+      {said && <div className="banner ok" role="status"><Icon name="check" />{said}</div>}
+
       <div className="card stack">
         {players !== null && <h2>{list.length} {list.length === 1 ? "player" : "players"}</h2>}
         <div className="searchbox"><Icon name="search" />
@@ -144,6 +168,9 @@ export default function Players() {
                       onChange={(e) => { setRenaming({ ...renaming, nick: e.target.value }); setRowMsg(null); }} />
                   </label>
                   <div className="muted small">Shows on the schedule in place of “{shortName(p.name)}”</div>
+                  <SideChoice value={renaming.side} clear onChange={(side) => setRenaming({ ...renaming, side })} />
+                  <GenderChoice value={renaming.gender} clear onChange={(gender) => setRenaming({ ...renaming, gender })} />
+                  <div className="muted small">Only organizers and the player see male or female.</div>
                   <div className="row">
                     <button className="btn primary" type="submit">Save</button>
                     <button className="btn ghost" type="button" onClick={() => { setRenaming(null); setRowMsg(null); }}>Cancel</button>
@@ -155,19 +182,27 @@ export default function Players() {
                     <div style={{ minWidth: 0 }}>
                       <b style={{ overflowWrap: "anywhere" }}>{p.name}</b>{p.nickname && <span className="muted"> · {p.nickname}</span>}
                       <div className="muted small">{rated(p)}</div>
+                      {plays(p) && <div className="muted small">{plays(p)}</div>}
                     </div>
                     <button className="x" type="button" aria-label={`Edit ${p.name}`} aria-expanded={openId === p.id}
-                      onClick={() => { setOpenId(openId === p.id ? null : p.id); setConfirmDel(null); setRowMsg(null); }}>
+                      onClick={() => { setOpenId(openId === p.id ? null : p.id); setConfirmDel(null); setUnlinking(null); setRowMsg(null); }}>
                       <Icon name="edit" />
                     </button>
                   </div>
                   {openId === p.id && (
                     <div className="row">
-                      <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name, nick: p.nickname ?? "" }); setConfirmDel(null); setRowMsg(null); }}>Name &amp; nickname</button>
-                      {p.ratedMatches === 0 && membershipFor(s, p.clubId) && confirmDel !== p.id && (
+                      <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name, nick: p.nickname ?? "", side: p.side ?? null, gender: genders.get(p.id) ?? null }); setConfirmDel(null); setRowMsg(null); }}>Edit details</button>
+                      {p.uid && unlinking !== p.id && <button className="btn" type="button" onClick={() => { setUnlinking(p.id); setRowMsg(null); }}>Disconnect account</button>}
+                      {!p.uid && p.ratedMatches === 0 && membershipFor(s, p.clubId) && confirmDel !== p.id && (
                         <button className="btn danger icon" type="button" aria-label={`Delete ${p.name}`} onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>
                           <Icon name="trash" />
                         </button>
+                      )}
+                      {unlinking === p.id && (
+                        <div className="confirm"><span>Disconnect {p.name}'s account? They stay on the list with their matches, and can sign up again.</span>
+                          <button className="btn danger" type="button" onClick={() => void unlink(p)}>Disconnect</button>
+                          <button className="btn" type="button" onClick={() => setUnlinking(null)}>Keep</button>
+                        </div>
                       )}
                       {confirmDel === p.id && (
                         <div className="confirm"><span>Delete {p.name}?</span>

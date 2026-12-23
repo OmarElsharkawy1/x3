@@ -5,6 +5,7 @@ import { hasTeams } from "../../lib/nightPlayers";
 import type { Entry, Match, Team, Tournament } from "../../lib/types";
 import Header, { DetailsForm } from "./Header";
 import Icon from "../Icon";
+import JoinCard from "./JoinCard";
 import NoTeams from "./NoTeams";
 import RatingsBar, { StaleBanner } from "./RatingsBar";
 import { useTitle } from "../../lib/useTitle";
@@ -88,6 +89,7 @@ export default function Frame({ t, teams, matches, entries, unsent, labels, isAd
       {isAdmin && <StaleBanner t={t} flash={flash} hidden={rating} />}
       {editing && isAdmin && <DetailsForm t={t} onCancel={() => setEditing(false)} onDone={() => { setEditing(false); flash("Details saved"); }} />}
       <div className="tabpanel" id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}><Unsent.Provider value={unsent}>
+        {!isAdmin && shown !== "money" && <JoinCard t={t} teams={teams} matches={matches} entries={entries} flash={flash} />}
         {early && <NoTeams t={t} entries={entries} isAdmin={isAdmin} onTeams={() => go("teams")} />}
         {(!early || (isAdmin && shown === "matches")) && children(shown, flash)}
       </Unsent.Provider></div>

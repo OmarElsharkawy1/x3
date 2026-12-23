@@ -1,8 +1,21 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, fitsWidth, PLAYERS, put, read, seedNight, signIn, test } from "./fixtures";
+import type { Page } from "@playwright/test";
+import { askDoc, askedFor, expect, fitsWidth, inDays, linkPlayer, patch, PLAYERS, put, read, sealed, seedNight, signIn, signInAs, test } from "./fixtures";
 
 const ALL: Record<string, [number, number]> = {};
 for (const g of ["A", "B"]) for (const r of [0, 1, 2]) for (const k of [0, 1]) ALL[`${g}-r${r}-${k}`] = [5, 2];
+
+/** Adds what's wrong with the screen it's called on to `problems`. */
+const checker = (page: Page, problems: string[]) => async (screen: string) => {
+  const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]).analyze();
+  for (const v of r.violations) for (const n of v.nodes.slice(0, 4)) problems.push(`${screen}: ${v.id} ${n.target.join(" ")} ${n.any[0]?.message.replace(/^.*contrast of/, "contrast") ?? ""}`);
+  const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input, a.btn, a.card, a.rank-row, a.acct-link, header a")].flatMap((e) => {
+    const b = ((e as HTMLInputElement).type === "checkbox" ? e.closest("label") ?? e : e).getBoundingClientRect(); // a tick's whole row is the target
+    return b.width && b.height && b.height < 43.5 ? [`${e.className || e.tagName} "${(e.textContent ?? "").slice(0, 20)}" ${Math.round(b.height)}px`] : [];
+  }));
+  new Set(small).forEach((x) => problems.push(`${screen}: small ${x}`));
+  await fitsWidth(page);
+};
 
 /** Every screen, in both themes, at the narrowest phone: readable colours, names on every control, nothing off the side, nothing too small to tap. */
 for (const theme of ["light", "dark"] as const) {
@@ -21,16 +34,7 @@ for (const theme of ["light", "dark"] as const) {
     await seedNight("n2", { date: "2026-12-25", teams: true, scores: { ...ALL, SF1: [5, 5], SF2: [6, 2] } }); // a tiebreak to pick
     await page.goto("/");
     const problems: string[] = [];
-    const check = async (screen: string) => {
-      const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]).analyze();
-      for (const v of r.violations) for (const n of v.nodes.slice(0, 4)) problems.push(`${screen}: ${v.id} ${n.target.join(" ")} ${n.any[0]?.message.replace(/^.*contrast of/, "contrast") ?? ""}`);
-      const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input, a.btn, a.card, a.rank-row, header a")].flatMap((e) => {
-        const b = ((e as HTMLInputElement).type === "checkbox" ? e.closest("label") ?? e : e).getBoundingClientRect(); // a tick's whole row is the target
-        return b.width && b.height && b.height < 43.5 ? [`${e.className || e.tagName} "${(e.textContent ?? "").slice(0, 20)}" ${Math.round(b.height)}px`] : [];
-      }));
-      new Set(small).forEach((s) => problems.push(`${screen}: small ${s}`));
-      await fitsWidth(page);
-    };
+    const check = checker(page, problems);
     await page.getByRole("button", { name: "Sign in with Google" }).waitFor();
     await check("sign in");
     await signIn(page);
@@ -75,7 +79,7 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Add player" }).click();
     await page.getByLabel("Full name").fill("Adam");
     await page.getByRole("button", { name: "Edit Adam Nabil" }).click();
-    await page.getByRole("button", { name: "Name & nickname" }).click();
+    await page.getByRole("button", { name: "Edit details" }).click();
     await check("player forms");
     await page.locator(".acct button").first().click();
     await check("account menu");
@@ -103,6 +107,83 @@ for (const theme of ["light", "dark"] as const) {
     await page.locator("#F-2").fill("4");
     await page.getByRole("button", { name: "Share results image" }).waitFor();
     await check("champions just decided");
+    expect(problems.join("\n")).toBe("");
+  });
+
+  test(`signing up and joining a night is readable and usable, ${theme}`, async ({ page, browser, omar }) => {
+    test.setTimeout(75_000);
+    expect(omar).toBeTruthy();
+    const problems: string[] = [];
+    const phone = async (p: Page) => {
+      await p.setViewportSize({ width: 320, height: 700 });
+      await p.emulateMedia({ reducedMotion: "reduce" });
+      await p.addInitScript((t) => localStorage.setItem("x3.theme", t), theme);
+      return checker(p, problems);
+    };
+    const ctx = await browser.newContext({ baseURL: "http://127.0.0.1:5199" });
+    await sealed(ctx);
+    const player = await ctx.newPage();
+    const [organizer, me] = [await phone(page), await phone(player)];
+    await seedNight("n1", { name: "Friday Padel", date: inDays(2), open: true, onList: 3 });
+
+    // The player's phone.
+    const join = player.getByRole("region", { name: "Joining this night" });
+    await player.goto("/t/n1");
+    await join.waitFor();
+    await me("join: sign in");
+    const uid = await signInAs(player, { email: "hoda@example.com", name: "Hoda N" });
+    await join.getByRole("button", { name: "Join" }).click();
+    await join.getByRole("button", { name: "Ask to join" }).click();
+    await me("join: the form, with what's missing");
+    await player.goto("/");
+    await player.getByRole("heading", { name: "Play with us" }).waitFor();
+    await player.getByText("Here to run tournaments?").click();
+    await me("a player's Home: sign up");
+    await put({ [`accounts/${uid}`]: askDoc({ email: "hoda@example.com", displayName: "Hoda N", playerId: "p7", gender: "f", side: "left", tid: "n1" }) });
+    await player.getByText("An organizer is checking your account").waitFor();
+    await me("a player's Home: being checked");
+
+    // The organizer's: every kind of request at once.
+    await linkPlayer("u8", "p20", { side: "left", gender: "f" });
+    await linkPlayer("u7", "p21", { side: "both" });
+    await linkPlayer("u6", "p22");
+    await linkPlayer("u5", "p23");
+    await askedFor("n1", "p20", "u8");
+    for (const [id, u, status] of [["p21", "u7", "declined"], ["p22", "u6", "left"], ["p23", "u5", "left"]]) await put({ [`tournaments/n1/applications/${id}`]: { uid: u, clubId: "x3", tid: "n1", status, askedAt: new Date() } });
+    await patch("tournaments/n1/teams/A1", { playerIds: ["p23"] });
+    await put({
+      "accounts/u1": askDoc({ email: "a.very.long.address.for.one.person@example.com", displayName: "Adm", name: "Adam Nabeel", tid: "n1" }),
+      "accounts/u2": askDoc({ email: "dina@example.com", displayName: "Dina", name: "Dina Nabil", gender: "f", side: "both" }),
+    });
+    await signIn(page);
+    await page.getByRole("link", { name: "3 new accounts to approve" }).waitFor();
+    await organizer("home: people waiting");
+    await page.goto("/t/n1#teams");
+    const registration = page.getByRole("region", { name: "Registration" });
+    await registration.getByRole("group", { name: "Hoda N" }).getByRole("button", { name: "Don't approve" }).click();
+    await registration.getByText("1 declined").click();
+    await registration.getByText("is still on A1").waitFor();
+    await organizer("registration");
+    await page.goto("/players");
+    await page.getByRole("group", { name: "Dina" }).getByText("already a player").waitFor();
+    await page.getByRole("group", { name: "Adm" }).getByRole("button", { name: "Change" }).click();
+    await page.getByLabel("Who is this?").fill("karim");
+    await page.getByRole("button", { name: `Edit ${PLAYERS[20].name}` }).click();
+    await page.getByRole("button", { name: "Disconnect account" }).click();
+    await organizer("accounts on the Players page");
+
+    // Approved: their own page, and the night in each of its states.
+    await linkPlayer(uid, "p7", { gender: "f", side: "left" });
+    await player.getByRole("heading", { name: "Hoda Nabil" }).waitFor();
+    await me("a player's Home: approved");
+    await player.goto("/t/n1");
+    await join.getByRole("button", { name: "Join" }).click();
+    await join.getByText("You've asked to join").waitFor();
+    await me("join: asked");
+    await put({ "tournaments/n1/entries/p7": { paid: false, clubId: "x3", tid: "n1", addedBy: omar, addedAt: 0 } });
+    await join.getByRole("button", { name: "I can't play" }).click();
+    await me("join: giving up the place");
+    await ctx.close();
     expect(problems.join("\n")).toBe("");
   });
 }
