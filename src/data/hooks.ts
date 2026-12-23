@@ -178,25 +178,26 @@ function useUnsent(pending: string): Set<string> {
 
 /**
  * The players on a tournament's teams, live by ID, so a rename shows without a
- * reload. Public: works for guests. Loading only until the first answer; after
- * that, a newly added ID shows as "Unknown player" for a moment at most.
+ * reload. Public: works for guests. Loading while someone's name is still on its
+ * way: a phone that has met only some of them on other nights answers with those
+ * first. Someone missing once it has loaded was deleted (or there's no signal).
  */
 export function useTeamPlayers(teams: Team[]): { players: Map<string, Player>; loading: boolean } {
   const key = [...new Set(teams.flatMap((t) => t.playerIds ?? []))].sort().join(",");
   const [players, setPlayers] = useState<Map<string, Player>>(new Map());
-  const [loaded, setLoaded] = useState(false);
+  const [answered, setAnswered] = useState(""); // the IDs the last answer was for
   useEffect(() => {
     if (!key) return;
-    const ids = key.split(",").slice(0, 30); // 10 seats × 2 players fit one "in" query
-    return onSnapshot(query(collection(db, "players"), where(documentId(), "in", ids)), (s) => {
+    const ids = key.split(",").slice(0, 30); // 12 teams × 2 players fit one "in" query
+    return listenWhole(null, query(collection(db, "players"), where(documentId(), "in", ids)), (s) => {
       setPlayers(new Map(s.docs.map((d) => [d.id, { id: d.id, ...(d.data() as Omit<Player, "id">) }])));
-      setLoaded(true);
+      setAnswered(key);
     }, (e) => {
       console.error(e);
-      setLoaded(true);
-    });
+      setAnswered(key);
+    }, (s) => s.size === ids.length);
   }, [key]);
-  return { players, loading: key !== "" && !loaded };
+  return { players, loading: key !== "" && answered !== key && key.split(",").some((id) => !players.has(id)) };
 }
 
 export function useClubTournaments(clubId: string | undefined) {
@@ -219,9 +220,10 @@ const WHOLE_WITHIN = 5000;
  * Listens to a list the phone may hold only part of (a tournament page fetches just its own players). The first answer
  * is then the phone's part, which would pass for everything: it's held back until the server answers, or for a moment
  * when there's no answer. `whole` is false while it's only the phone's copy. With a `name`, the phone remembers it has
- * had all of this list once: its copy is then whole, if a little old, and shows at once.
+ * had all of this list once: its copy is then whole, if a little old, and shows at once. So does a copy that's `enough`.
  */
-function listenWhole(name: string | null, q: Query, next: (s: QuerySnapshot, whole: boolean) => void, fail: (e: unknown) => void): () => void {
+function listenWhole(name: string | null, q: Query, next: (s: QuerySnapshot, whole: boolean) => void, fail: (e: unknown) => void,
+  enough: (s: QuerySnapshot) => boolean = () => false): () => void {
   const key = `x3.whole.${name}`;
   let had = false;
   try { had = name !== null && localStorage.getItem(key) === "1"; } catch { /* private mode */ }
@@ -238,9 +240,12 @@ function listenWhole(name: string | null, q: Query, next: (s: QuerySnapshot, who
   const stop = onSnapshot(q, { includeMetadataChanges: true }, (s: QuerySnapshot) => {
     if (!s.metadata.fromCache) {
       waiting = false;
-      if (name !== null && !had) { had = true; try { localStorage.setItem(key, "1"); } catch { /* it waits again next time */ } }
+      if (name !== null && !had) try { localStorage.setItem(key, "1"); } catch { /* it waits again next time */ }
+      had = true; // and stays whole if the signal goes
     }
-    if (waiting) held = s; else show(s);
+    if (waiting && !enough(s)) { held = s; return; }
+    held = null; // or the timer would put the phone's part back over this
+    show(s);
   }, fail);
   return () => { clearTimeout(timer); stop(); };
 }
