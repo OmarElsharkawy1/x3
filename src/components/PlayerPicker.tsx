@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { NameTakenError } from "../data/api";
+import Icon from "./Icon";
 import { enterPick, nightPickerOptions, pickerOptions } from "../lib/names";
 import { ServerTimeoutError } from "../lib/timeout";
 import type { Player } from "../lib/types";
@@ -10,7 +11,7 @@ import type { Player } from "../lib/types";
  * With `others` (a night with a list), `players` are tonight's players and `others` everyone
  * else on the shared list, offered under "Add to tonight's list" (picking one calls `onPickOther`).
  */
-export default function PlayerPicker({ inputId, label, value, players, others, onPickOther, notPaid, taken, takenLabel = (s) => `in ${s}`, online, onChange, onAdd }: {
+export default function PlayerPicker({ inputId, label, value, players, others, onPickOther, notPaid, taken, takenLabel = (s) => `in ${s}`, loading = false, online, onChange, onAdd }: {
   inputId: string;
   label: string;
   value: string | null;
@@ -20,6 +21,7 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
   notPaid?: Set<string>; // tonight's players who haven't paid
   taken: Map<string, string>; // playerId → seat it's in
   takenLabel?: (where: string) => string; // the grey note on a taken player
+  loading?: boolean; // the player list hasn't arrived: nobody can be "new" yet
   online: boolean;
   onChange: (playerId: string | null) => void;
   onAdd: (name: string) => Promise<Player>;
@@ -36,8 +38,8 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
     const name = (players.find((p) => p.id === value) ?? others?.find((p) => p.id === value))?.name ?? takenName?.name ?? "…";
     return (
       <div className="picked">
-        <span>{name}{notPaid?.has(value) && <span className="small why"> not paid</span>}</span>
-        <button type="button" className="x" aria-label={`Remove ${name}`} onClick={() => onChange(null)}>✕</button>
+        <span>{name}{notPaid?.has(value) && <> <span className="small why">not paid</span></>}</span>
+        <button type="button" className="x" aria-label={`Remove ${name}`} onClick={() => onChange(null)}><Icon name="close" size={18} /></button>
       </div>
     );
   }
@@ -49,7 +51,7 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
     onChange(id);
     setText(""); setOpen(false); setErr(null); setTakenName(null);
   };
-  const canAdd = Boolean(o.add && !o.add.error && online && !busy);
+  const canAdd = Boolean(o.add && !o.add.error && online && !busy && !loading);
 
   const add = async () => {
     if (!o.add || !canAdd) return;
@@ -102,7 +104,8 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
           {o.others.map(option)}
           {o.similar.length > 0 && <div className="opthead label">Did you mean</div>}
           {o.similar.map(option)}
-          {o.add && (
+          {loading && <div className="opthead label">Loading the player list…</div>}
+          {o.add && !loading && (
             <button type="button" className="opt add" disabled={!canAdd} onPointerDown={keep} onMouseDown={keep} onClick={add}>
               <span>{busy ? "Adding…" : <>+ Add “{o.add.name}” as a new player</>}</span>
               {!busy && (o.add.error || !online) && (
@@ -113,8 +116,8 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
         </div>
       )}
       {takenName && (
-        <div className="confirm small">That name is taken.
-          <button type="button" className="btn sm" onClick={() => pick(takenName.id)}>Use {takenName.name}</button>
+        <div className="confirm"><span>That name is taken.</span>
+          <button type="button" className="btn" onClick={() => pick(takenName.id)}>Use {takenName.name}</button>
         </div>
       )}
       {err && <div className="banner err small">{err}</div>}

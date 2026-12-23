@@ -1,9 +1,10 @@
 # X3 Padel (PWA, v0.1)
 
-A web app for running friendly padel tournaments: 8 or 10 teams in two groups, 4 courts, live scores, standings, semi-finals and final, team schedules, and a shareable schedule image.
+A web app for running friendly padel tournaments: 8 or 10 teams in two groups, or a 12-team cup, on 4 courts. Live scores, standings, knockouts, team schedules, player rankings per club, and images to share on WhatsApp.
 
-- **Admins** sign in with Google, create tournaments, edit teams and log scores.
-- **Anyone with a tournament link** (`/t/<id>`) watches scores live, read-only, with no account.
+- **Admins** sign in with Google, fill the night's list (or paste it from WhatsApp), make balanced teams, and log scores.
+- **Anyone with a tournament link** (`/t/<id>`) watches scores live, read-only, with no account, and can pick their name to see their own matches.
+- **Rankings** (`/rankings`) are public: one per club, updated when an admin finalizes a night.
 - Installable on Android and iPhone (Add to Home Screen). Data lives in Firestore, so it never disappears when a phone clears its storage. Scores entered offline sync when the connection returns.
 
 Stack: React 19 + TypeScript + Vite, Firebase (Auth, Firestore, Hosting), `vite-plugin-pwa`. Runs on Firebase's free Spark plan: no Cloud Functions or Storage.
@@ -12,8 +13,9 @@ Stack: React 19 + TypeScript + Vite, Firebase (Auth, Firestore, Hosting), `vite-
 
 ```bash
 npm install
-npm test           # schedule / standings / bracket logic
+npm test           # the logic (schedule, standings, ratings, money, …)
 npm run test:rules # security rules, against the Firestore emulator (needs Java)
+npm run test:e2e   # the app in a phone-sized browser, against the emulators (needs Java, and `npx playwright install chromium` once)
 cp .env.example .env.local   # for npm run dev: set VITE_USE_EMULATORS=true, or fill in step 2's values
 npm run dev
 ```
@@ -67,24 +69,26 @@ Your app is live at `https://<project-id>.web.app`.
 
    Sign in again and you're the owner.
 2. **Admins** (top bar) → invite your co-organizers by their Google email. They become admins the first time they sign in.
-3. **+ New tournament** → date, start time, 8 or 10 teams, team names.
-4. On the tournament page: **Share link** for players, **Schedule image** for WhatsApp, enter games on each match card.
+3. **+ New tournament** → date, start time, 8, 10 or 12 teams.
+4. On its **Teams** tab, add the night's players (or **Paste a list** from WhatsApp), then **Make balanced teams** or pick them yourself.
+5. **Share link** for players, **Schedule image** for WhatsApp, and enter games on each match card. After the final: **Results image**, then **Finalize night** to update the rankings.
+6. Now and then, **Admins → Download a backup**: the free plan makes none.
 
 ## Project layout
 
 ```
-src/
-  lib/schedule.ts      round-robin rounds, courts, times, knockout slots
-  lib/standings.ts     group tables, tie-breaks, bracket and champion
-  lib/exportImage.ts   schedule PNG (canvas) + share/download
-  lib/logic.test.ts    unit tests for the above
-  data/api.ts          all Firestore writes (clubs, admins, invites, tournaments, scores)
-  data/hooks.ts        live listeners (session, tournament, lists)
-  pages/               Home (sign-in, club setup, list), NewTournament, TournamentPage, Admins
+src/lib/               the logic, each file with its tests (schedule, standings, cup, rating, money, night, makeTeams, …)
+src/data/              api.ts (every Firestore write), hooks.ts (live listeners), backup.ts
+src/pages/             one file per screen
+src/components/        shared parts; tournament/ is used by both tournament formats
 tests/rules/           security rules tests (run the real data/api.ts against the emulator)
+tests/e2e/             browser tests
+.github/workflows/     runs all of them on every pull request; publishing stays by hand
 firestore.rules        who can read/write what
-docs/DATA_MODEL.md     the collections used now, and how they grow into the full SRS model
+docs/DATA_MODEL.md     the collections, and how they grow into the full SRS model
 ```
+
+`CLAUDE.md` has the full picture: every feature, the decisions behind it, and the file map.
 
 ## Rules in one paragraph
 
@@ -92,4 +96,4 @@ Tournaments, teams and matches are readable by anyone (that's what makes share l
 
 ## Not in this version (planned, see the SRS)
 
-Player accounts and applications, payments, ratings, badges, strikes, notifications. The data model is built so these are added as new collections without migrating anything.
+Player accounts and applications, online payments, seasons, badges, strikes, notifications. The data model is built so these are added as new collections without migrating anything.

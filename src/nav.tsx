@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type MouseEvent } from "react";
 import { Link, useLocation, useNavigate, type LinkProps } from "react-router-dom";
+import Icon from "./components/Icon";
 import { backPlan, recordTrail, upPlan, type Plan } from "./lib/trail";
 
 /**
@@ -63,13 +64,30 @@ export function useNav(): { back: () => void; up: (target: string) => void } {
   };
 }
 
+const plainClick = (e: MouseEvent) => !e.defaultPrevented && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
+
+/**
+ * A link between neighbours (Players ↔ Admins): from one of `among` it swaps the screen instead of adding one. It asks
+ * the address bar at the tap, because while a screen's code loads the app still thinks it's on the one before.
+ */
+export function SideLink({ to, among, ...rest }: Omit<LinkProps, "to" | "onClick"> & { to: string; among: string[] }) {
+  const navigate = useNavigate();
+  return (
+    <Link to={to} {...rest} onClick={(e) => {
+      if (!plainClick(e)) return;
+      e.preventDefault();
+      navigate(to, { replace: among.includes(window.location.pathname) });
+    }} />
+  );
+}
+
 /** A link up the path ("← X3 rankings", the logo, "Go home"): returns to that screen instead of adding it again. */
 export function UpLink({ to, onClick, ...rest }: Omit<LinkProps, "to"> & { to: string }) {
   const { up } = useNav();
   return (
     <Link to={to} {...rest} onClick={(e) => {
       onClick?.(e);
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!plainClick(e)) return;
       e.preventDefault();
       up(to);
     }} />
@@ -91,9 +109,7 @@ export function BackButton() {
   if (pathname === "/") return null;
   return (
     <button type="button" className="iconbtn back" aria-label="Back" onClick={back}>
-      <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <Icon name="back" size={24} />
     </button>
   );
 }

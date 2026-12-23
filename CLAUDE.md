@@ -19,7 +19,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - **Knockouts:** SF1 (1st A v 2nd B) on **court 2**, SF2 (1st B v 2nd A) on **court 3**, Final on **court 2**. The courts are stored on the tournament as `knockoutCourts`.
 - **12-team cup** (`format: "cup12"`, `src/lib/cup.ts`, `CupPage`): groups A–D of 3, each on its own court (A on court 1 … D on 4), 3 group rounds of 35-minute matches by default, **first to 6 games** (a score saves only as 6 v 0–5: "One team needs 6 games (6–0 to 6–5)."), no draws. The 3rd of each group goes out. Quarter-finals QF1 A1 v B2 (court 1), QF2 C1 v D2 (2), QF3 B1 v A2 (3), QF4 D1 v C2 (4); semis QF1/QF2 winners on court 2 and QF3/QF4 on court 3; final on court 2. Its size can't be switched. It has its own page built from the shared parts in `src/components/tournament/`, so a fix to the match card, tables or editor applies to both formats.
 - **Scoring:** games per match, entered by admins. Win 3, draw 1. Tie-breaks in order: points, game difference, games won, head-to-head, seat order. A knockout that ends level on games needs a **tiebreak winner** picked.
-- **Players:** **one list shared by every club** (Omar's decision: one source of truth; each club ranks them on its own nights), with names unique across all clubs, picked per team with suggestions; Players page for admins. Any club's admins add or rename; only the club that added a player can delete them.
+- **Players:** **one list shared by every club** (Omar's decision: one source of truth; each club ranks them on its own nights), with names unique across all clubs, picked per team with suggestions; Players page for admins (**Add player** at the top opens the form). Any club's admins add or rename; only the club that added a player can delete them.
   - Each team is two players, picked as you type (`PlayerPicker`) from the **night's player list** (below); someone on the shared list but not on tonight's list shows under "Add to tonight's list" and goes on it when picked. A name that isn't on the shared list can be added on the spot; the database refuses a duplicate. Old typed-name nights search the whole shared list.
   - Duplicates are judged by the name key: lower-case, only a–z and 0–9 ("Omar El-Sharkawy" = "omar elsharkawy").
   - Match cards show full names on two lines; everywhere else shows the short form "Omar E. & Mohamed H." (full names where two short forms would clash).
@@ -39,15 +39,24 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - Admins add from the shared list or a new name ("Add a player"), and remove with an in-page confirmation ("Ali Hassan is on A1. Take them off the list and the team?"); removing takes them off the team too and keeps the scores. Header: "Players · N · M paid", and for admins "20 needed for 10 teams".
   - A player on a team is on the list: Save teams adds anyone picked who isn't (unpaid), in batches of 8 when there are many (a list record's rule reads its player; a batch may read 20 documents). Team boxes mark unpaid players "not paid".
   - **New tournament** no longer asks for teams: it creates the night and opens its Teams tab.
+  - **Before the teams are made** Matches and Standings say "Teams aren't made yet", with how many are on the list and whether you are (`NoTeams`), instead of "Team 1" against "Team 2"; admins still get the score boxes under it.
   - Reset teams and 8 ↔ 10 keep the list; deleting a tournament keeps its list (frozen, for the money records). Typed-name nights have no list; giving one players makes it a list night.
 - **Team management:**
   - Edit teams (change players). Changing players keeps scores.
+  - **Teams being edited are kept until they're saved** (`teamDraft.ts`: on this phone, for this browser session): another tab, WhatsApp or a reload doesn't lose them. **Save teams** and Cancel stay at the bottom of the screen, the other tabs say "The teams aren't saved yet.", Cancel asks only when something changed, and it warns if another organizer changed the teams meanwhile. With no signal Save doesn't wait: "Saved on this phone. It's sent when you're back online."; if it's refused later the boxes come back.
   - Reset teams clears all players and scores (the night's list and its Paid ticks stay).
   - Switching between 8 and 10 teams rebuilds the schedule and clears scores, after confirming. Going to 8 also takes the players off A5 and B5 (it asks first, even with no scores).
   - Clear all scores.
-- **Teams tab:** each team's own schedule (court and opponent per round, or "Resting").
+- **Match night** (`src/lib/night.ts`): the Matches tab marks the round being played **On now** and shows the champions at the top once the final is decided. One score in the wrong round, or a match played early, doesn't move "On now"; a forgotten score doesn't hold it back (`currentSlot`). Finished rounds fold into one row ("4 rounds finished") when the tab opens or the phone comes back after 2 minutes away; after the first touch nothing folds (`Rounds` in `RoundSection.tsx`). A knockout that's level stays open, with "Pick the winner" instead of the ✓, until its tiebreak is picked. Once the final is decided the group rounds fold. Typing in a box that has a score replaces it (`typedScore`: a 5 over a 4 is 5, not 45), and more than 15 games is asked about before it's saved ("34 games? That isn't saved yet." / Keep 34; not in the cup, which has its own rule). A score still waiting on the phone after 3 seconds says **Not sent yet** on its card (`unsent` from `useTournament`), whatever the phone thinks of its signal. **Your matches** (`MyMatches`): a player picks their name once per phone (`x3.me`, for every night) and sees their next match, court and opponent, as **On now** or "Next, after Round 3" (`whenNext`: from the scores, not the clock; the planned time goes once it has passed); their team is marked everywhere, and "You" shows on the ranking. Once the night is finalized the card shows their rating, what the night did to it (`useNightChange`), and opens their page in the ranking. No account. A score the database refuses says so and the old one comes back.
+- **The list from WhatsApp:** **Paste a list** on the Teams tab reads a copied message (`readList`) and shows everyone it found before anything is added, each with a tick: people playing start ticked; **reserves, "maybe" and cancelled people (struck through, "out", ❌) don't**. Unclear names are asked about, with a search through everyone; a "+1" asks who it is; lines it didn't read as names, and people named twice, are listed. A new player is only added when chosen, never by itself (a misspelling would put someone on the shared list twice). People on tonight's list who aren't playing in the message are named and come off only when ticked. ✅ can mean paid or just "I'm in", so ticking them as paid is asked. **Share list** sends it back with who has paid.
+- **Make balanced teams** (`src/lib/makeTeams.ts`): from the night's list and the club's ratings, strongest with weakest, groups dealt in a zig-zag, partners from the last 3 nights kept apart; "Make different teams" gives another as close. It says who has no rating at the club yet (they count as 1000). Nothing is saved until **Save teams**. Not offered on typed-name nights, finalized nights, once any score is in, or with too many on the list.
+- **Results image** (next to Schedule image, once the final is decided): champions, the knockouts and the group tables. The organizer who types the final's last score gets it right there, under the final (`ChampionsNote`).
+- **Ranking extras:** ▲/▼ is what the club's last finalized night did (`useLastNight`: read from the server once per phone and ranking, then remembered, to save reads). A player's page has won/drawn/lost, games won, best partner (2+ matches together) and a rating chart, all from the matches loaded.
+- **Home** lists Tonight (until 5 AM), Coming up and Past nights. A new night starts with the last one's size and match length.
+- **Backup** (Admins page, the owner only): downloads one JSON file with everything the club has. The free plan makes no backups. Restoring is by hand.
+- **Teams tab:** each team's own schedule (court and opponent per round, or "Resting"), the round on now marked. The names scroll with the rest (Omar's choice: don't pin them).
 - **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
-- **PWA:** installable, offline Firestore cache (scores entered offline sync later), and an update prompt.
+- **PWA:** installable (the tip shows from someone's second visit, never the first), offline Firestore cache (scores entered offline sync later), and an update prompt. Offline, organizers read that their scores are kept and sent; players read that what they see may be out of date.
 - **Finances (private, a temporary tool until the Payments feature):** only in clubs with `finances: true` (X3; not SH-Padel), and there only the owner and the admins the owner switches on (**Can see money** on the Admins page) ever see money. It's meant for Sharkawy (owner), Hagar and Anas. The rules enforce it, not just the screens.
   - **Money tab** on each tournament (4th tab): one fixed fee per player (EGP), who paid, Courts / Snacks / Other expenses, profit (or loss) and where it goes. A night with a list counts Paid from the list ("Paid 2 of 3 · Collected 600 · Owed 300", "Not paid yet: …", "Tick who paid on the Teams tab."). A night with no list (older nights, typed teams with two rows each) keeps its own Paid ticks here; they use arrayUnion/arrayRemove so two people ticking at once both count.
   - **Where profit goes:** a split of whole percentages adding up to 100, between the money people and the **Tournament fund**. A night takes its weekday's rule (set on the Finances page; today Saturday = Hagar 90%, Omar 10% **from fees minus courts**, every other night = the fund) the first time its money is entered, and keeps it; "Change for this night" overrides one night. Rounding is down to whole pounds, leftover to the first row. A loss is taken by the fund's share; people get 0.
@@ -57,6 +66,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 - **Navigation** (spec `docs/superpowers/specs/2026-12-18-back-navigation-design.md`; Omar: users had to press Back too many times to leave the app, and the iPhone app has no Back): Back walks up the path from Home, never through every screen visited; from Home, one Back leaves the app.
   - A **‹ Back** button at the top left on every screen but Home (`BackButton`): the previous screen, or, opened straight from a link, the parent in its place (a player → their club's ranking → the rankings picker → Home; anything else → Home). It never leaves the app.
   - **Deeper** adds a screen (opening a tournament, a ranking, a player, a night's Money tab; Players or Admins from another screen: from Players opened inside a tournament, Back returns to it, Omar's choice). **Sideways** swaps it (Players ↔ Admins, club chips, the tournament tabs, creating a tournament replaces the form). **Up** (`UpLink`/`up()`: the logo, "← club rankings", Cancel, Go home, after a delete or a club switch) returns to that screen if it's on the path, else swaps; going Home always empties the path. Being sent Home when signed out or without access (`GoHome`) works the same. A second tap while Back is still moving is ignored, so a double tap can't leave the app.
+  - A tournament's tabs: scrolled into one, the next opens at its own start under the tab bar (`go` in `Frame.tsx`); from the top nothing moves.
   - It reads React Router's number on each history entry (`history.state.idx`), so nothing may `replaceState(null, …)`: the tabs keep `history.state`. The path per tab (`x3.trail` in sessionStorage) survives a reload.
 
 ## Stack
@@ -67,8 +77,9 @@ React 19 + TypeScript + Vite 6, `vite-plugin-pwa`, Firebase JS SDK v11 (Auth wit
 
 ```bash
 npm install
-npm test            # vitest: schedule/standings/bracket, cup, names, team labels, night's list, money, clubs, ratings, back navigation (src/lib/*.test.ts)
+npm test            # vitest: all the logic in src/lib (*.test.ts next to each file)
 npm run test:rules  # firestore.rules against the Firestore emulator (needs Java; offline demo project)
+npm run test:e2e    # the real app in a phone-sized browser against the emulators (Playwright; needs Java)
 npm run dev         # needs .env.local (see .env.example)
 npm run build       # tsc -b && vite build
 npm run deploy      # build + firebase deploy (hosting + firestore rules/indexes)
@@ -83,15 +94,24 @@ src/lib/clubs.ts         clubIdsOf(user) (the clubs listed on a user record)
 src/lib/cup.ts           the 12-team cup: CUP_GROUPS, CUP_SEATS, CUP_QF, buildCupMatches(), cupBracket(), cupScoreError(), cupEndTime()
 src/lib/names.ts         tidyName(), nameKey(), checkName(), shortName(), nicknameFormatError(), checkNickname(), displayShort() (nickname or short form), pickerOptions() (suggestions, did you mean, add)
 src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, takenBy) and teamLabels() (full/short team names)
-src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), nightRows()
-src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), restingSlot()
+src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), hasTeams(), nightRows()
+src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), timeRange(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
-src/lib/exportImage.ts   renderScheduleImage() canvas PNG (8/10-team and cup layouts) + shareOrDownload()
+src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts) + shareOrDownload()
 src/lib/theme.ts         System/Light/Dark choice (localStorage x3.theme); index.html's inline script applies it before paint
 src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ is set by vite.config.ts)
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
                          clubStanding(), clubRanking(), mainClub()
-src/lib/shareLink.ts     shareLink(): the share sheet, or copy the link
+src/lib/shareLink.ts     shareLink(), shareText(): the share sheet, or copy
+src/lib/night.ts         the night as it's played: isFinished(), currentSlot(), liveSlot(), resolveMatches(), myNight(), whenNext(), isOn() (Home's "On now")
+src/lib/pasteList.ts     parseList() (message → names, who's out or a reserve, skipped lines), matchName(), readList() (both, against the player list), listText() (back again)
+src/lib/makeTeams.ts     makeTeams() (balanced teams), pairKey()
+src/lib/playerStats.ts   playerStats(), ratingLine(), nightChanges()
+src/lib/myClubs.ts       the clubs remembered on this device, so the app opens for an organizer with no signal
+src/lib/quickSignInCheck.ts   caps Firebase's sign-in check at 3s while the app opens (it waits 30s on a signal that carries nothing)
+src/lib/score.ts         typing scores: typedScore() (a key over an old score replaces it), unlikelyScore()
+src/lib/teamDraft.ts     teams being edited and not saved, per tournament: getDraft(), putDraft(), useTeamDraft(), isUnsaved(), seatsKey(), dropFromDraft()
+src/lib/me.ts, useNow.ts, useTitle.ts, useJustChanged.ts, staleChunk.ts   who you are on this phone; the clock; the page title; a value that just changed; one reload after a release
 src/lib/trail.ts         back navigation decisions: parentOf(), recordTrail(), backPlan(), upPlan()
 src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, listPayers/paidKeys (Paid from the list), totals, shares (rounding, losses), summarize, defaultFee
 src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, players, tournaments, teams, matches, money,
@@ -100,13 +120,17 @@ src/data/api.ts          ALL Firestore writes (auth, clubs, admins, invites, pla
 src/data/hooks.ts        live listeners: useSession (memberships, switchClub), membershipFor, useTournament (with its list: entries), useClubTournaments, useClubAdmins, useAllPlayers, useTeamPlayers, useOnline,
                          ratings: useRatingsState, usePlayerEvents (a player's matches at one club), useClubNames,
                          money: useMoneyAccess/useCanSeeMoney, useMoneyAccessIds, useMoneyPeople, useMoneyNights, useMoneyRules, useTeamsOnce, useClubEntries
+src/data/backup.ts       readBackup(): everything the owner may read, as path → document
 src/pages/               Home (sign-in, list), NewTournament, TournamentPage (8/10 teams), CupPage (12 teams), MoneyTab, Finances, Players, Admins,
                          Rankings (/rankings picker, /rankings/c/:clubId), PlayerHistory (/rankings/c/:clubId/p/:playerId; OldPlayerLink for /rankings/p/:playerId)
-src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Slot, useCollapsed),
+src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Rounds: folding, On now),
                          GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
-src/components/          PlayerPicker (one player box), TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
-src/nav.tsx              back navigation: useTrail() (mounted in App), useNav() {back, up}, UpLink, GoHome, BackButton
+                         MyMatches, Champions (+ ChampionsNote), PasteList, Knockouts (the list on the Standings tab), NoTeams,
+                         TeamShort (a team's short name, broken only between its players: use it for any short team name), useNightImage
+src/components/          PageHead (the navy band every screen starts with), Icon, Loading,
+                         PlayerPicker (one player box), RatingChart (a player's rating, inline SVG), ErrorBoundary, TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
+src/nav.tsx              back navigation: useTrail() (mounted in App), useNav() {back, up}, UpLink, SideLink (Players ↔ Admins), GoHome, BackButton
 src/devAuth.ts           emulator-only sign-in helper, window.x3DevSignIn(email, name); never loaded in production
 firestore.rules          security rules
 firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds array-contains (collection group, for deletePlayer);
@@ -114,6 +138,8 @@ firestore.indexes.json   tournaments: clubId ASC + date DESC; teams.playerIds ar
                          entries.clubId (collection group, for Finances)
 docs/DATA_MODEL.md       current schema + how it grows
 tests/rules/             rules tests: run the real src/data/api.ts against the emulator as different people
+tests/e2e/               browser tests (Playwright). fixtures.ts seeds the emulators; each worker has its own database
+.github/workflows/checks.yml   runs every test and the build on pull requests and main. It never deploys
 ```
 
 ## Data model (v0.1)
@@ -157,12 +183,23 @@ tournaments/{tid}/entries/{playerId}  public read; the night's list: paid (bool)
 - **Verified on real Firebase:** desktop Google sign-in and club creation, and the deployed rules (guests can read tournaments; club data and writes are refused). **Not yet verified:** sign-in from the installed iPhone app (redirect flow).
 - **iPhone sign-in:** `signInWithRedirect` is used in standalone PWA mode and popups otherwise. After the first deploy, set `VITE_FIREBASE_AUTH_DOMAIN=<project-id>.web.app` and add `https://<project-id>.web.app/__/auth/handler` to the Google OAuth client's authorized redirect URIs, then redeploy.
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.
-- **Google Fonts:** Montserrat and Inter are loaded from Google Fonts with system fallbacks.
+- **Fonts** (Montserrat, Inter) ship with the app in `src/assets/fonts`: no request to Google, and they work offline. Not preloaded on purpose (it slowed the first load).
+- **Loading:** Firebase and React are separate files that rarely change, and organizer screens, the Money tab and the image code load when opened. `index.html` draws the top bar before any code runs. Keep new organizer-only code out of the main file.
+- **Part of a list isn't the list:** a tournament page fetches only its own players, so the phone's first answer to "all players" can be a part. Lists where that would mislead (all players, a player's matches, Finances' paid list) go through `listenWhole()` in `hooks.ts`: it waits for the server, unless the phone has had the whole list before. Use it for any new list like that.
+- **Offline organizer:** "no signal" and "two bars but nothing gets through" are different: test both (`offline.spec.ts`). Nothing on the way in may wait for a Firestore *write* (with no signal it never finishes). `loadMemberships` writes only when something changed.
+- **Link previews:** WhatsApp shows the same card for every page (`public/brand/share.png`, tags in `index.html`); a card per tournament would need a server. Search engines are asked not to list the app (`noindex`), because of players' names.
 
 ## Brand and UI conventions
 
 - **Colors:** navy `#0B1426`, gold `#D4AF5A`, off-white `#F5F5F2`. Group A is blue and Group B is purple. Dark mode follows the system setting unless the admin picks Light or Dark in the account menu. Dark colors are keyed off `:root[data-theme="dark"]`, never the media query.
 - **Fonts:** Montserrat for display text, Inter for body text.
+- **One design system, in `src/styles.css`** (redesigned 23 Dec 2026). Take sizes from its scales, never new ones: spacing 4/8/12/16/24/32, type 12/14/16/18/20/24/30, corners 8/12/16, shadows `--sh1` to `--sh3`. Colours are named by their job; each group and status colour has a soft tint and a readable ink on it (`--ga-soft` with `--ga-ink`).
+  - **Every screen starts with `PageHead`:** one navy band with the top bar, in both themes. The padel court (`--court`) is drawn only on the welcome screen: behind titles and buttons it read as scratches (`court()` in `exportImage.ts` draws it on the shared images). It holds the title, one number or button beside it, and the screen's main actions as tiles (`.acts`). Gold is for the one main action, the round being played, "you", and the champions.
+  - **`Icon`** has every icon (add new ones there); an icon-only button needs a label. **`Loading`** is the grey shape of what's coming, shown after a moment. An empty list says what to do next (`.empty`).
+  - **Something not saved** (`.savebar`) sits at the bottom of the screen for as long as it's true, with the button for it. Tiles say what they do in full ("Schedule image", not "Schedule").
+  - **Questions** (`.confirm`): the question on its own line, then the button that does it (solid when it destroys something), then Cancel or Keep. Long explanations fold into `details.how`.
+  - **Motion** is 120–220 ms and only answers something: a score that just came in flashes for everyone watching (`useJustChanged`), the champions get their confetti once, for whoever has the page open when the final is decided. With reduced motion on the phone, nothing moves.
+- **Readable colours:** text needs 4.5:1 in both themes. Text on a group or status colour uses `--chip-ink`; gold as text on the page uses `--gold-text`. `tests/e2e/a11y.spec.ts` checks every screen and most panels that open on a tap in both themes at 320px, and that nothing is under 44px: add new ones to it.
 - **Mobile first:** tap targets at least 44px, safe-area padding, and no horizontal page scroll (wide tables scroll inside their own box).
 - **Copy:** plain and specific, with buttons that say what they do. Confirmations are shown inside the page; never use `confirm()`.
 - **Time zone:** Africa/Cairo. Times show as 12-hour ("9:40 PM").
@@ -183,7 +220,7 @@ Planned with Omar; the v0.1 schema was designed so these become **new collection
   - The organizer's InstaPay link is shown to players. The player submits the reference number and an admin confirms by hand; InstaPay has no API.
   - Tracks amount due and received, and whether one payment covers a partner.
   - Stored in `tournaments/{tid}/payments`.
-- **Auto matchmaking:** pair the strongest player with the weakest to balance teams, deal teams into groups by team rating in a zig-zag order, and avoid repeating recent partners.
+- **Auto matchmaking:** built (Make balanced teams, above).
 - **Badges and feedback:** good spirit, team player, bad attitude, late. Full records are admin-only (giver hidden); counts are public on the player.
 - **Inbox, announcements and audit log.**
 - **Phone numbers and push tokens** live in `users/{uid}/private/contact`, because Firestore rules are per document, not per field.

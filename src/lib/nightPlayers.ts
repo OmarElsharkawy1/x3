@@ -20,6 +20,9 @@ export function isTypedNight(teams: Team[], n: TeamsPerGroup, entries: Entry[]):
   return used.some((x) => x.name) && used.every((x) => !x.playerIds?.length);
 }
 
+/** Whether any team is made: a player, or an old typed name, on a seat this night uses. */
+export const hasTeams = (teams: Team[], n: TeamsPerGroup) => inUse(teams, n).some((x) => x.playerIds?.length || x.name);
+
 export interface NightRow { id: string; name: string; paid: boolean; seat: string | null }
 
 /** The list as shown: by name, a deleted player last as "Unknown player". */

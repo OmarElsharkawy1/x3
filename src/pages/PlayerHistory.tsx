@@ -1,10 +1,14 @@
+import { useTitle } from "../lib/useTitle";
 import { useMemo } from "react";
+import RatingChart from "../components/RatingChart";
+import { playerStats, ratingLine } from "../lib/playerStats";
 import { Navigate, useParams } from "react-router-dom";
 import { UpLink } from "../nav";
+import Icon from "../components/Icon";
+import Loading from "../components/Loading";
+import PageHead from "../components/PageHead";
 import { useAllPlayers, useClubNames, usePlayerEvents } from "../data/hooks";
-import { clubStanding, mainClub } from "../lib/rating";
-
-const NOTE = "Points depend on your share of the games compared with what the ratings expected, so a narrow win over a weaker team can lose points.";
+import { clubRanking, clubStanding, mainClub } from "../lib/rating";
 
 /** "A-r0-1" → "Group A", "F" → "Final", "SF1" / "QF2" as they are. */
 const matchName = (id: string) => (/^[A-D]-r/.test(id) ? `Group ${id[0]}` : id === "F" ? "Final" : id);
@@ -17,7 +21,7 @@ const signed = (d: number) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).
 export function OldPlayerLink() {
   const { playerId = "" } = useParams();
   const players = useAllPlayers();
-  if (players === null) return <div className="center muted">Loading…</div>;
+  if (players === null) return <Loading what="the player" head />;
   const p = players.find((x) => x.id === playerId);
   const club = p && mainClub(p);
   return <Navigate replace to={club ? `/rankings/c/${club}/p/${playerId}` : "/rankings"} />;
@@ -28,47 +32,61 @@ export default function PlayerHistory() {
   const { clubId = "", playerId = "" } = useParams();
   const players = useAllPlayers();
   const clubs = useClubNames();
-  const { events, more } = usePlayerEvents(playerId, clubId);
+  const { events, more, whole } = usePlayerEvents(playerId, clubId);
   const byId = useMemo(() => new Map((players ?? []).map((p) => [p.id, p])), [players]);
   const name = (id: string) => byId.get(id)?.name ?? "Unknown player";
   const club = clubs?.find((c) => c.id === clubId)?.name ?? "this club";
-  const back = <div><UpLink to={`/rankings/c/${clubId}`}>← {club} rankings</UpLink></div>;
+  useTitle(byId.get(playerId)?.name);
+  const up = <UpLink to={`/rankings/c/${clubId}`}>{club} rankings</UpLink>;
 
-  if (players === null || clubs === null) return <div className="center muted">Loading…</div>;
+  if (players === null || clubs === null) return <Loading what="the player" rows={6} head />;
   const p = byId.get(playerId);
   if (!p) {
     return (
-      <div className="stack" style={{ maxWidth: 620 }}>
-        {back}
-        <div className="card stack">
-          <h2>Unknown player</h2>
-          <p className="muted">This player isn't on the list.</p>
-        </div>
-      </div>
+      <>
+        <PageHead eyebrow={up} title="Unknown player" />
+        <div className="card"><p>This player isn't on the list. The link may be wrong.</p></div>
+      </>
     );
   }
 
   const here = clubStanding(p, clubId);
+  const place = clubRanking(players, clubId).find((r) => r.p.id === playerId)?.place;
+  const stats = playerStats(events ?? []);
+  const line = ratingLine(events ?? []);
+  const span = more || !whole ? `Last ${events!.length} matches` : `All ${events?.length ?? 0} matches`;
   return (
-    <div className="stack" style={{ maxWidth: 620 }}>
-      {back}
-      <div className="hero">
-        <div>
-          <div className="label">Rating history</div>
-          <h1>{p.name}</h1>
+    <>
+      <PageHead eyebrow={up} title={p.name} side={here && (
+        <div className="hero-side">
+          <b>{Math.round(here.rating)}</b>
+          <span>#{place} · {here.ratedMatches} {here.ratedMatches === 1 ? "match" : "matches"}</span>
         </div>
-        {here && (
-          <div className="hist-now">
-            <b>{Math.round(here.rating)}</b>
-            <span className="muted small">{here.ratedMatches} rated {here.ratedMatches === 1 ? "match" : "matches"}</span>
-          </div>
-        )}
-      </div>
-      <p className="muted small">{NOTE}</p>
-      {events === null && <div className="muted">Loading matches…</div>}
-      {events?.length === 0 && <div className="card"><p className="muted">No rated matches at {club} yet.</p></div>}
+      )} />
       {!!events?.length && (
         <div className="card stack">
+          <dl className="stats">
+            <div><dt>Won</dt><dd>{stats.won}</dd></div>
+            <div><dt>Drawn</dt><dd>{stats.drawn}</dd></div>
+            <div><dt>Lost</dt><dd>{stats.lost}</dd></div>
+            <div><dt>Games won</dt><dd>{Math.round((stats.gamesWon / (stats.games || 1)) * 100)}%</dd></div>
+          </dl>
+          <div className="wdl" aria-hidden="true">
+            {stats.won > 0 && <i style={{ flex: stats.won }} />}{stats.drawn > 0 && <i className="d" style={{ flex: stats.drawn }} />}{stats.lost > 0 && <i className="l" style={{ flex: stats.lost }} />}
+          </div>
+          {line.length > 3 && <RatingChart points={line} title={`Rating · ${span.toLowerCase()}`} name={name} />}
+          {stats.best && (
+            <p className="small partner">Best partner: <b>{name(stats.best.id)}</b>{" "}
+              <span className="muted">{signed(stats.best.delta)} points in {stats.best.matches} matches together</span></p>
+          )}
+        </div>
+      )}
+      {events === null && <Loading what="matches" />}
+      {!whole && events !== null && <p className="muted small">These are the matches saved on this phone. Connect to see them all.</p>}
+      {whole && events?.length === 0 && <div className="card empty"><Icon name="racket" size={28} /><p className="muted">No rated matches at {club} yet.</p></div>}
+      {!!events?.length && (
+        <div className="card stack">
+          <h2>Matches</h2>
           <ol className="hist-list">
             {events.map((e) => (
               <li key={`${e.tid}_${e.matchId}`} className="hist-row">
@@ -90,6 +108,12 @@ export default function PlayerHistory() {
           {more && <div><button className="btn" onClick={more}>Show more</button></div>}
         </div>
       )}
-    </div>
+      {!!events?.length && (
+        <details className="how">
+          <summary>How the points work<Icon name="down" size={18} /></summary>
+          <p>Points depend on your share of the games compared with what the ratings expected, so a narrow win over a weaker team can lose points.</p>
+        </details>
+      )}
+    </>
   );
 }

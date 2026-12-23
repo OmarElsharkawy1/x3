@@ -1,67 +1,51 @@
 import { useState } from "react";
 import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
-import { slotTime } from "../../lib/schedule";
-import { hasResult } from "../../lib/standings";
-import { renderScheduleImage, shareOrDownload } from "../../lib/exportImage";
+import { nightDate, slotTime, timeRange } from "../../lib/schedule";
+import { teamCount } from "../../lib/cup";
+import { hasResult, koWinner } from "../../lib/standings";
 import { shareLink } from "../../lib/shareLink";
 import type { Match, Team, Tournament } from "../../lib/types";
 import type { Labels } from "./shared";
 import MinutesInput from "../MinutesInput";
+import Icon from "../Icon";
+import PageHead from "../PageHead";
+import { useNightImage } from "./useNightImage";
 
-/** Title, progress, Share link, Schedule image and (admins) Edit details with Delete. */
-export default function Header({ t, teams, matches, labels, isAdmin, flash, subtitle, endTime }: {
+/** Title, progress, and what you can do with the night: share its link, results (once there's a champion) and schedule, and (admins) edit it. */
+export default function Header({ t, teams, matches, labels, isAdmin, flash, endTime, editing, onEdit }: {
   t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; flash: (m: string) => void;
-  /** The format, e.g. "8 teams · 2 groups of 4". */
-  subtitle: string;
   endTime: string;
+  editing: boolean; onEdit: (open: boolean) => void;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [busyImg, setBusyImg] = useState(false);
+  const image = useNightImage(t, teams, matches, labels, flash);
   const played = matches.filter(hasResult).length;
   const total = matches.length || 1;
-  const dateStr = new Date(t.date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const finished = koWinner(matches.find((m) => m.id === "F"), "1", "2") !== null; // the final is decided: there are results to share
 
   const share = () => shareLink(`${location.origin}/t/${t.id}`, t.name, `${t.name} – live scores`, flash);
 
-  const exportImg = async () => {
-    setBusyImg(true);
-    try {
-      const blob = await renderScheduleImage(t, teams, matches, labels);
-      const r = await shareOrDownload(blob, `${t.name.replace(/[^\w-]+/g, "-")}-schedule.png`);
-      if (r === "downloaded") flash("Image saved");
-    } catch (e) { console.error(e); flash("Couldn't make the image. Try again."); }
-    finally { setBusyImg(false); }
-  };
-
   return (
-    <div className="stack">
-      <div className="hero">
-        <div>
-          <div className="label">{dateStr}</div>
-          <h1>{t.name}</h1>
-          <div className="muted small">
-            {subtitle} · 4 courts · {t.matchMinutes}-min matches ·{" "}
-            {slotTime(t.startTime, t.matchMinutes, 0)} – {endTime}
-          </div>
-        </div>
-        <div className="progress">
-          <div className="label">Matches played</div>
-          <b>{played} / {total}</b>
-          <div className="bar"><i style={{ width: `${(played / total) * 100}%` }} /></div>
-        </div>
+    <PageHead eyebrow={nightDate(t.date)} title={t.name}>
+      <p className="hero-meta">
+        {timeRange(slotTime(t.startTime, t.matchMinutes, 0), endTime)} · {t.matchMinutes}-min matches · {teamCount(t)} teams
+      </p>
+      <div className="progress">
+        <div className="meter"><i style={{ width: `${(played / total) * 100}%` }} /></div>
+        <span><b>{played}</b> of {total} played</span>
       </div>
-      <div className="row">
-        <button className="btn" onClick={share}>Share link</button>
-        <button className="btn" onClick={exportImg} disabled={busyImg}>{busyImg ? "Making image…" : "Schedule image"}</button>
-        {isAdmin && <button className="btn ghost" onClick={() => setEditing((v) => !v)}>{editing ? "Close details" : "Edit details"}</button>}
+      <div className={`acts n${2 + Number(finished) + Number(isAdmin)}`}>
+        <button className="act" onClick={share}><Icon name="share" />Share link</button>
+        {finished && <button className="act" onClick={() => void image.share("results")} disabled={image.busy !== null}><Icon name="trophy" />{image.busy === "results" ? "Making…" : "Results image"}</button>}
+        <button className="act" onClick={() => void image.share("schedule")} disabled={image.busy !== null}><Icon name="image" />{image.busy === "schedule" ? "Making…" : "Schedule image"}</button>
+        {isAdmin && <button className="act" aria-expanded={editing} onClick={() => onEdit(!editing)}><Icon name="edit" />Edit details</button>}
       </div>
-      {editing && isAdmin && <DetailsForm t={t} onDone={() => { setEditing(false); flash("Details saved"); }} />}
-    </div>
+    </PageHead>
   );
 }
 
-function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
+/** The name, date and times, and Delete. It opens under the tabs. */
+export function DetailsForm({ t, onDone, onCancel }: { t: Tournament; onDone: () => void; onCancel: () => void }) {
   const { up } = useNav();
   const [v, setV] = useState({ name: t.name, date: t.date, startTime: t.startTime, matchMinutes: t.matchMinutes });
   const [confirmDel, setConfirmDel] = useState(false);
@@ -72,23 +56,25 @@ function DetailsForm({ t, onDone }: { t: Tournament; onDone: () => void }) {
       try { await updateTournament(t, v); onDone(); } catch { setErr("Couldn't save. Check your connection and try again."); }
     }}>
       <div className="grid2">
-        <label className="field"><span>Name</span><input id="dName" type="text" value={v.name} maxLength={60} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
-        <label className="field"><span>Date</span><input id="dDate" type="date" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} /></label>
+        <label className="field full"><span>Name</span><input id="dName" type="text" value={v.name} maxLength={60} onChange={(e) => setV({ ...v, name: e.target.value })} /></label>
+        <label className="field full"><span>Date</span><input id="dDate" type="date" value={v.date} onChange={(e) => setV({ ...v, date: e.target.value })} /></label>
         <label className="field"><span>Start time</span><input id="dStart" type="time" value={v.startTime} onChange={(e) => setV({ ...v, startTime: e.target.value })} /></label>
-        <label className="field"><span>Match length (minutes)</span><MinutesInput id="dMin" value={v.matchMinutes} onChange={(n) => setV((cur) => ({ ...cur, matchMinutes: n }))} /></label>
+        <label className="field"><span>Minutes a match</span><MinutesInput id="dMin" value={v.matchMinutes} onChange={(n) => setV((cur) => ({ ...cur, matchMinutes: n }))} /></label>
       </div>
       {err && <div className="banner err">{err}</div>}
       <div className="row">
         <button className="btn primary" type="submit">Save details</button>
-        {t.finalizedAt != null
-          ? <span className="muted small" style={{ marginLeft: "auto" }}>A finalized night can't be deleted. Undo finalize first.</span>
-          : !confirmDel
-          ? <button className="btn danger" type="button" onClick={() => setConfirmDel(true)} style={{ marginLeft: "auto" }}>Delete tournament</button>
-          : <span className="confirm" style={{ marginLeft: "auto" }}>Delete this tournament and all its scores?
-              <button className="btn danger sm" type="button" onClick={async () => { await deleteTournament(t.id); up("/"); }}>Delete</button>
-              <button className="btn sm" type="button" onClick={() => setConfirmDel(false)}>Keep</button>
-            </span>}
+        <button className="btn ghost" type="button" onClick={onCancel}>Cancel</button>
+        {t.finalizedAt == null && !confirmDel &&
+          <button className="btn ghost danger" type="button" onClick={() => setConfirmDel(true)} style={{ marginLeft: "auto" }}><Icon name="trash" />Delete tournament</button>}
       </div>
+      {t.finalizedAt != null && <p className="muted small">A finalized night can't be deleted. Undo finalize first.</p>}
+      {confirmDel && t.finalizedAt == null && (
+        <div className="confirm"><span>Delete this tournament and all its scores?</span>
+          <button className="btn danger" type="button" onClick={async () => { await deleteTournament(t.id); up("/"); }}>Delete</button>
+          <button className="btn" type="button" onClick={() => setConfirmDel(false)}>Keep</button>
+        </div>
+      )}
     </form>
   );
 }

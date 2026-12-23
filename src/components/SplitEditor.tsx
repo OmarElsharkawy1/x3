@@ -1,4 +1,5 @@
 import { useState } from "react";
+import Icon from "./Icon";
 import { FUND, FUND_NAME, splitError, type Split } from "../lib/money";
 
 type Person = { to: string; name: string };
@@ -62,8 +63,8 @@ export default function SplitEditor({ split, people, onSave, onCancel, saveLabel
               onChange={(e) => set(i, { pct: e.target.value })} />
             <span aria-hidden>%</span>
           </label>
-          <button type="button" className="btn ghost" aria-label={`Remove ${nameOf(r.to)}`} disabled={rows.length === 1}
-            onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}>Remove</button>
+          <button type="button" className="x" aria-label={`Remove ${nameOf(r.to)}`} disabled={rows.length === 1}
+            onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}><Icon name="close" size={18} /></button>
           {r.to !== FUND && (
             <label className="split-cut">
               <input type="checkbox" checked={r.cut} aria-label={`${nameOf(r.to)} from fees minus courts`}
@@ -73,12 +74,12 @@ export default function SplitEditor({ split, people, onSave, onCancel, saveLabel
           )}
         </div>
       ))}
-      <div><button type="button" className="btn ghost" onClick={add} disabled={rows.length >= options.length}>+ Add</button></div>
+      <div><button type="button" className="btn ghost" onClick={add} disabled={rows.length >= options.length}><Icon name="plus" />Add someone</button></div>
       {error && <div className="banner err" role="alert">{error}</div>}
       {failed && <div className="banner err" role="alert">Couldn't save. Check your connection and try again.</div>}
       <div className="row">
         <button type="button" className="btn primary" onClick={save} disabled={Boolean(error) || saving}>{saving ? "Saving…" : saveLabel}</button>
-        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn ghost" onClick={onCancel}>Cancel</button>
       </div>
     </div>
   );

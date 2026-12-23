@@ -79,9 +79,14 @@ export interface Memberships {
 
 /** Your membership of one club, or null when its admin record is gone. */
 async function membershipIn(clubId: string, uid: string): Promise<Membership | null> {
-  const adminSnap = await getDoc(doc(db, "clubs", clubId, "admins", uid));
+  // Asked together to save a round trip. The rules refuse the club to anyone without an admin record.
+  const [adminSnap, clubSnap] = await Promise.all([
+    getDoc(doc(db, "clubs", clubId, "admins", uid)),
+    getDoc(doc(db, "clubs", clubId)).catch((e) => e as Error),
+  ]);
   if (!adminSnap.exists()) return null;
-  const club = (await getDoc(doc(db, "clubs", clubId))).data();
+  if (clubSnap instanceof Error) throw clubSnap;
+  const club = clubSnap.data();
   return { clubId, clubName: club?.name ?? "My club", role: adminSnap.data().role, finances: club?.finances === true };
 }
 
@@ -93,19 +98,19 @@ async function membershipIn(clubId: string, uid: string): Promise<Membership | n
  */
 export async function loadMemberships(user: User): Promise<Memberships> {
   const userRef = doc(db, "users", user.uid);
-  const userSnap = await getDoc(userRef);
-  const base = { displayName: user.displayName ?? "", email: (user.email ?? "").toLowerCase(), photoUrl: user.photoURL ?? "" };
-  if (!userSnap.exists()) await setDoc(userRef, { ...base, createdAt: serverTimestamp() });
-  else await updateDoc(userRef, base);
+  const email = (user.email ?? "").toLowerCase();
+  const [userSnap, invite] = await Promise.all([getDoc(userRef), email ? getDoc(doc(db, "invites", email)) : null]);
+  const base = { displayName: user.displayName ?? "", email, photoUrl: user.photoURL ?? "" };
+  const stored = userSnap.data() as ({ clubId?: string | null; clubIds?: string[] } & typeof base) | undefined;
+  // Written only when something changed: a write never finishes while there's no signal.
+  if (!stored) await setDoc(userRef, { ...base, createdAt: serverTimestamp() });
+  else if ((Object.keys(base) as (keyof typeof base)[]).some((k) => stored[k] !== base[k])) await updateDoc(userRef, base);
 
-  const stored = userSnap.data() as { clubId?: string | null; clubIds?: string[] } | undefined;
   const found = await Promise.all(clubIdsOf(stored).map((id) => membershipIn(id, user.uid)));
   const all = found.filter((m): m is Membership => m !== null);
   let current = all.find((m) => m.clubId === stored?.clubId) ?? all[0] ?? null;
 
-  const email = (user.email ?? "").toLowerCase();
-  if (email) {
-    const invite = await getDoc(doc(db, "invites", email));
+  if (invite) {
     const inv = invite.data() as { clubId: string; role: "admin" } | undefined;
     if (inv && !all.some((m) => m.clubId === inv.clubId)) {
       const batch = writeBatch(db);
@@ -295,11 +300,8 @@ export async function addPlayer(clubId: string, uid: string, rawName: string): P
 }
 
 /**
- * Renames a player, keeping their ID, history and rating. Frees the old name.
- * Any club's admins can rename: `clubId` is the club you're renaming in.
- */
-/**
- * Renames a player and, when `rawNickname` is given, sets their nickname ("" removes it), in one write. Without it the
+ * Renames a player, keeping their ID, history and rating, and frees the old name. Any club's admins can: `clubId` is
+ * the club you're renaming in. When `rawNickname` is given it also sets their nickname ("" removes it), in one write. Without it the
  * nickname stays as it is. Uniqueness of a nickname is checked by the page (checkNickname), its format here and by the rules.
  */
 export async function renamePlayer(p: Player, rawName: string, clubId: string, rawNickname?: string): Promise<Player> {
@@ -420,7 +422,7 @@ export async function updateTournament(t: string | NightRef, patch: Partial<Pick
 }
 
 /** A list record reads its player: a batch reads at most 20 documents, so a long list is added in parts first. */
-const ENTRY_BATCH = 8;
+export const ENTRY_BATCH = 8;
 
 /**
  * Sets the players of the seats given. Scores stay; an old typed name stays too (players win).

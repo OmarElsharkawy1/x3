@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:rules": "firebase emulators:exec --only firestore --project demo-x3-padel \"vitest run --config vitest.rules.config.ts\"",
+    "test:e2e": "firebase emulators:exec --only auth,firestore --project demo-x3-e2e \"playwright test --trace off\"",
     "emulators": "firebase emulators:start --only auth,firestore",
     "deploy": "npm run build && firebase deploy --only hosting,firestore"
   },
@@ -19,7 +20,9 @@
     "react-router-dom": "^7.6.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@firebase/rules-unit-testing": "^4.0.1",
+    "@playwright/test": "1.63.0",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.7.0",

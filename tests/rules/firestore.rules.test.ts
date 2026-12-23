@@ -757,6 +757,9 @@ describe("players", () => {
     }
     await assertFails(updateDoc(doc(db, "players", p.id), { nickname: "Awad", ratedMatches: 3 }));
     await expect(api.renamePlayer(p, p.name, clubId, "Awad!")).rejects.toThrow("Use English letters and numbers only.");
+    // Nor on a player being added.
+    await assertFails(playerBatch(as(OMAR), clubId, "alihassan", { nickname: "Awad!" }).commit());
+    await assertSucceeds(playerBatch(as(OMAR), clubId, "alihassan", { nickname: "Ali" }).commit());
     await assertFails(updateDoc(doc(asGuest(), "players", p.id), { nickname: "Awad" }));
     await assertFails(updateDoc(doc(as(EVE), "players", p.id), { nickname: "Awad", editedInClub: "club-eve" }));
     expect(await peek(`players/${p.id}`)).not.toHaveProperty("nickname");

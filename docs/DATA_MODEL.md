@@ -52,7 +52,8 @@ players/{playerId}                  read: anyone · one list shared by every clu
     tid, clubId (the night's club: whose numbers it moves), matchId, date (the night's), key ("{date}T{startTime}~{tid}~{slot 00}~{court}": replay order)
     before, after, delta (that club's rating, to 0.1), nBefore (matches at that club before it), k (48 or 32)
     gamesFor, gamesAgainst (the score from this player's side), tiebreak: "won" | "lost" | missing
-    share, expected (4 decimals), teammateId, opponentIds [id, id], playerId
+    share, expected (4 decimals), teammateId, opponentIds [id, id]
+    (the player is the parent document; it isn't stored)
     · recalculating from date D restores each player at each club to the before/nBefore of their first event there on or after D
 
 clubNames/{clubId}                  read: anyone · write: the club's owner
@@ -112,3 +113,10 @@ Ratings are calculated in the admin's browser (`src/lib/rating.ts`, score-share 
 | Badges | `clubs/{cid}/badgeTypes`, `clubs/{cid}/badges` (admin-only), counts on the player |
 | Inbox | `users/{uid}/notifications` |
 | Phone login | `users/{uid}/private/contact`, `phoneIndex/{e164}`, `otpSessions/{hash}` (Cloud Functions, Blaze plan) |
+
+## Backups
+
+The free plan makes none. The club's owner downloads one from the Admins page (`src/data/backup.ts`): a JSON file with `documents`, each path
+→ its fields. Dates are `{"$time": "2026-12-24T19:00:00.000Z"}`. To restore, write each document back at its path with admin access
+(the Firebase Admin SDK), turning `$time` into a timestamp. Name locks (`playerNames/{nameKey}` = `{playerId}`) aren't in the file: make them from
+the players' `nameKey`. The players and `ratings/state` are shared by every club, so restoring those affects all of them.

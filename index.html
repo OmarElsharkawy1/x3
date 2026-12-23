@@ -27,13 +27,27 @@
     </script>
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- The database is the first thing the app talks to: connect while the code downloads. (Not preloading the fonts is
+         deliberate: on a slow phone they'd hold back the code.) -->
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
     <title>X3 Padel</title>
+    <meta name="description" content="Live scores, the schedule and player rankings for friendly padel nights in Cairo." />
+    <!-- Players' names are for the people who have the link, not for search engines. -->
+    <meta name="robots" content="noindex" />
+    <!-- The card WhatsApp shows for a shared link. The same for every page: a page's own card would need a server. -->
+    <meta property="og:site_name" content="X3 Padel" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="X3 Padel" />
+    <meta property="og:description" content="Live scores, the schedule and player rankings." />
+    <meta property="og:image" content="https://x3padel-app.web.app/brand/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
-    <div id="root"></div>
+    <!-- Shown until the app starts, then replaced by it: the same top bar as src/App.tsx.
+         In a system font, so the brand font doesn't download ahead of the code. -->
+    <div id="root"><header class="appbar"><span class="brand"><span class="x3" style="font-family: Arial, sans-serif">X3</span><span class="padel" style="font-family: Arial, sans-serif">PADEL</span></span></header></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

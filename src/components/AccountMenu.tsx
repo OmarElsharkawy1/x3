@@ -4,15 +4,16 @@ import { useNav } from "../nav";
 import type { User } from "firebase/auth";
 import { signOut, type Membership } from "../data/api";
 import { readChoice, saveChoice, type ThemeChoice } from "../lib/theme";
+import Icon, { type IconName } from "./Icon";
 import { formatBuildTime } from "../lib/buildInfo";
 
 /** What a check for a new version of the app found. "unavailable": no service worker (dev server, old browser). */
 export type UpdateCheck = "found" | "none" | "unavailable";
 
-const CHOICES: { value: ThemeChoice; label: string }[] = [
-  { value: "system", label: "System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
+const CHOICES: { value: ThemeChoice; label: string; icon: IconName }[] = [
+  { value: "system", label: "System", icon: "system" },
+  { value: "light", label: "Light", icon: "sun" },
+  { value: "dark", label: "Dark", icon: "moon" },
 ];
 
 const CHECK_NOTE: Partial<Record<string, string>> = {
@@ -83,7 +84,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
 
   const photo = user.photoURL
     ? <img className="avatar" src={user.photoURL} alt="" referrerPolicy="no-referrer" />
-    : <span className="avatar" />;
+    : <span className="avatar">{(user.displayName || user.email || "").charAt(0).toUpperCase()}</span>;
 
   return (
     <div className="acct" ref={wrap}>
@@ -110,7 +111,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
                   return (
                     <button key={m.clubId} type="button" className="acct-club" aria-pressed={on}
                       onClick={() => { setOpen(false); if (!on) { onSwitchClub(m.clubId); up("/"); } }}>
-                      <span className="tick" aria-hidden="true">{on ? "✓" : ""}</span>
+                      <span className="tick">{on && <Icon name="check" />}</span>
                       <span className="club-name">{m.clubName}</span>
                       <span className="club-role">{m.role === "owner" ? "Owner" : "Admin"}</span>
                     </button>
@@ -123,22 +124,22 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
             <div className="acct-label" id="acct-appearance">Appearance</div>
             <div className="seg" role="group" aria-labelledby="acct-appearance">
               {CHOICES.map((c) => (
-                <button key={c.value} type="button" aria-pressed={choice === c.value} onClick={() => pick(c.value)}>{c.label}</button>
+                <button key={c.value} type="button" aria-pressed={choice === c.value} onClick={() => pick(c.value)}><Icon name={c.icon} size={18} />{c.label}</button>
               ))}
             </div>
           </div>
           <div className="acct-sec">
-            <div className="muted">Version {formatBuildTime(__BUILD_TIME__)}</div>
+            <div className="acct-label">Version {formatBuildTime(__BUILD_TIME__)}</div>
             {needRefresh
-              ? <button type="button" className="btn primary" onClick={onUpdate}>Update now</button>
+              ? <button type="button" className="btn primary" onClick={onUpdate}><Icon name="refresh" />Update now</button>
               : check !== "found" && (
                 <button type="button" className="btn" onClick={runCheck} disabled={check === "checking"}>
-                  {check === "checking" ? "Checking…" : "Check for updates"}
+                  <Icon name="refresh" />{check === "checking" ? "Checking…" : "Check for updates"}
                 </button>
               )}
-            {!needRefresh && CHECK_NOTE[check] && <div className="muted" role="status">{CHECK_NOTE[check]}</div>}
+            {!needRefresh && CHECK_NOTE[check] && <div className="small muted" role="status">{CHECK_NOTE[check]}</div>}
           </div>
-          <button type="button" className="acct-signout" onClick={() => { setOpen(false); signOut(); }}>Sign out</button>
+          <button type="button" className="acct-signout" onClick={() => { setOpen(false); signOut(); }}><Icon name="signout" />Sign out</button>
         </div>
       )}
     </div>

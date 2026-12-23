@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, collectionGroup, doc, documentId, getDocs, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, collectionGroup, doc, documentId, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, where, type Query, type QuerySnapshot } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
+import { pairKey } from "../lib/makeTeams";
+import { nightChanges } from "../lib/playerStats";
+import { withTimeout } from "../lib/timeout";
+import { forgetClubs, rememberClubs, rememberedClubs } from "../lib/myClubs";
 import type { MoneyNight, MoneyRules, Split } from "../lib/money";
-import type { StoredEvent } from "../lib/rating";
+import { clubRanking, type StoredEvent } from "../lib/rating";
 import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 
 export interface Session {
@@ -33,27 +37,47 @@ export function useSession(): Session {
 
   useEffect(() => {
     getRedirectResult(auth).catch((e) => setError(friendlyAuthError(e)));
+    let last: string | null = null;
     return onAuthStateChanged(auth, async (u) => {
       setUser(u);
-      setClubs(NO_CLUBS);
-      if (!u) { setLoading(false); return; }
-      setLoading(true);
+      if (!u) {
+        if (last) forgetClubs(last); // signed out on this device
+        last = null;
+        setClubs(NO_CLUBS); setLoading(false);
+        return;
+      }
+      last = u.uid;
+      // Open on the clubs this device remembers, then check with the server: with no signal that check may never finish.
+      const known = rememberedClubs(u.uid);
+      setClubs(known ?? NO_CLUBS);
+      setLoading(!known);
       try {
-        setClubs(await loadMemberships(u));
+        const found = await loadMemberships(u);
+        if (last !== u.uid) return; // signed out (or someone else signed in) meanwhile
+        // Keep a club picked while the check was running.
+        const now = { ...found, current: found.all.find((m) => m.clubId === picked.current) ?? found.current };
+        setClubs(now);
+        rememberClubs(u.uid, now);
         setError(null);
       } catch (e) {
         console.error(e);
-        setError("Couldn't load your club. Check your connection and reload.");
+        if (!known) setError("Couldn't load your club. Check your connection and reload.");
       } finally {
         setLoading(false);
       }
     });
   }, []);
 
+  const picked = useRef<string | null>(null);
   const switchClub = useCallback((clubId: string) => {
-    setClubs((c) => ({ ...c, current: c.all.find((m) => m.clubId === clubId) ?? c.current }));
-    if (user) saveCurrentClub(user.uid, clubId).catch((e) => console.error(e));
-  }, [user]);
+    picked.current = clubId;
+    const next = { ...clubs, current: clubs.all.find((m) => m.clubId === clubId) ?? clubs.current };
+    setClubs(next);
+    if (user) {
+      rememberClubs(user.uid, next);
+      saveCurrentClub(user.uid, clubId).catch((e) => console.error(e));
+    }
+  }, [user, clubs]);
 
   return { loading, user, membership: clubs.current, memberships: clubs.all, switchClub, error };
 }
@@ -81,6 +105,8 @@ export interface TournamentData {
   /** The night's players (tournaments/{tid}/entries), with their Paid ticks. */
   entries: Entry[];
   fromCache: boolean;
+  /** Matches whose score is still waiting on this phone. */
+  unsent: Set<string>;
 }
 
 /** Live tournament: the doc plus its teams, matches and player list. Works signed out (read-only). */
@@ -92,6 +118,8 @@ export function useTournament(id: string | undefined): TournamentData {
   const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false, entries: false });
   const [notFound, setNotFound] = useState(false);
   const [fromCache, setFromCache] = useState(false);
+  const [pending, setPending] = useState(""); // matches with a score only this phone has
+  const unsent = useUnsent(pending);
 
   useEffect(() => {
     if (!id) return;
@@ -107,7 +135,8 @@ export function useTournament(id: string | undefined): TournamentData {
       setTeams(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Team, "id">) })));
       setLoaded((l) => ({ ...l, teams: true }));
     });
-    const u3 = onSnapshot(collection(db, "tournaments", id, "matches"), (s) => {
+    const u3 = onSnapshot(collection(db, "tournaments", id, "matches"), opts, (s: QuerySnapshot) => {
+      setPending(s.docs.filter((d) => d.metadata.hasPendingWrites).map((d) => d.id).join());
       setMatches(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Match, "id">) })));
       setLoaded((l) => ({ ...l, matches: true }));
     });
@@ -126,7 +155,25 @@ export function useTournament(id: string | undefined): TournamentData {
     matches,
     entries,
     fromCache,
+    unsent,
   };
+}
+
+/** Saving takes a moment on any signal: only a score still waiting after this is worth a word. */
+const SENT_WITHIN = 3000;
+
+/** The matches whose score has been waiting on this phone for a while. Empty again the moment it's sent. */
+function useUnsent(pending: string): Set<string> {
+  const [late, setLate] = useState("");
+  useEffect(() => {
+    if (!pending) { setLate(""); return; }
+    const timer = setTimeout(() => setLate(pending), SENT_WITHIN);
+    return () => clearTimeout(timer);
+  }, [pending]);
+  return useMemo(() => {
+    const now = new Set(pending.split(","));
+    return new Set(late.split(",").filter((id) => id && now.has(id)));
+  }, [late, pending]);
 }
 
 /**
@@ -165,12 +212,45 @@ export function useClubTournaments(clubId: string | undefined) {
   return list;
 }
 
+/** How long a list the phone may hold only part of waits for the server. A slow link needs a few round trips. */
+const WHOLE_WITHIN = 5000;
+
+/**
+ * Listens to a list the phone may hold only part of (a tournament page fetches just its own players). The first answer
+ * is then the phone's part, which would pass for everything: it's held back until the server answers, or for a moment
+ * when there's no answer. `whole` is false while it's only the phone's copy. With a `name`, the phone remembers it has
+ * had all of this list once: its copy is then whole, if a little old, and shows at once.
+ */
+function listenWhole(name: string | null, q: Query, next: (s: QuerySnapshot, whole: boolean) => void, fail: (e: unknown) => void): () => void {
+  const key = `x3.whole.${name}`;
+  let had = false;
+  try { had = name !== null && localStorage.getItem(key) === "1"; } catch { /* private mode */ }
+  let held: QuerySnapshot | null = null;
+  let waiting = !had;
+  let shown = "";
+  const show = (s: QuerySnapshot) => {
+    const whole = had || !s.metadata.fromCache;
+    if (shown === String(whole) && !s.docChanges().length) return; // only the metadata changed
+    shown = String(whole);
+    next(s, whole);
+  };
+  const timer = setTimeout(() => { waiting = false; if (held) show(held); }, navigator.onLine ? WHOLE_WITHIN : 0);
+  const stop = onSnapshot(q, { includeMetadataChanges: true }, (s: QuerySnapshot) => {
+    if (!s.metadata.fromCache) {
+      waiting = false;
+      if (name !== null && !had) { had = true; try { localStorage.setItem(key, "1"); } catch { /* it waits again next time */ } }
+    }
+    if (waiting) held = s; else show(s);
+  }, fail);
+  return () => { clearTimeout(timer); stop(); };
+}
+
 /** The one player list every club shares, live, sorted by name. null while loading (or when `on` is false). */
 export function useAllPlayers(on = true): Player[] | null {
   const [list, setList] = useState<Player[] | null>(null);
   useEffect(() => {
     if (!on) { setList(null); return; }
-    return onSnapshot(collection(db, "players"), (s) => {
+    return listenWhole("players", collection(db, "players"), (s) => {
       const players = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Player, "id">) }));
       setList(players.sort((a, b) => a.name.localeCompare(b.name)));
     }, (e) => {
@@ -191,24 +271,67 @@ export function useRatingsState(): Record<string, string> | null {
   return stale;
 }
 
-/**
- * Live: a player's rating events, newest first, pageSize at a time. events is null while loading;
- * more is null when every event is shown.
- */
-/** A player's rated matches at one club, newest first, `pageSize` at a time. */
-export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
+/** Live: a player's rated matches at one club, newest first, `pageSize` at a time. `more` is null when all are shown; `whole` is false when they're only the ones on this phone. */
+export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null; whole: boolean } {
   const [shown, setShown] = useState(pageSize);
-  const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean } | null>(null);
+  const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean; whole: boolean } | null>(null);
   const id = `${clubId}|${playerId}`;
   useEffect(() => { setShown(pageSize); }, [id, pageSize]);
-  useEffect(() => onSnapshot(
+  useEffect(() => listenWhole(null,
     // One extra tells whether there are more.
     query(collection(db, "players", playerId, "ratingEvents"), where("clubId", "==", clubId), orderBy("key", "desc"), limit(shown + 1)),
-    (s) => setState({ id, events: s.docs.slice(0, shown).map((d) => d.data() as StoredEvent), hasMore: s.docs.length > shown }),
-    (e) => { console.error(e); setState({ id, events: [], hasMore: false }); },
+    (s, whole) => setState({ id, whole, events: s.docs.slice(0, shown).map((d) => ({ ...(d.data() as StoredEvent), playerId })), hasMore: s.docs.length > shown }),
+    (e) => { console.error(e); setState({ id, whole: true, events: [], hasMore: false }); },
   ), [id, playerId, clubId, shown]);
   const mine = state?.id === id ? state : null;
-  return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null };
+  return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null, whole: mine?.whole ?? true };
+}
+
+/** What a finalized night did to one player's rating: the sum of their matches that night. null until it's known. */
+export function useNightChange(t: Pick<Tournament, "id" | "finalizedAt">, playerId: string | null): number | null {
+  const counted = t.finalizedAt != null && playerId !== null;
+  const [state, setState] = useState<{ id: string; sum: number } | null>(null);
+  const id = `${t.id}|${playerId}`;
+  useEffect(() => {
+    if (!counted) return;
+    return listenWhole(null, query(collection(db, "players", playerId!, "ratingEvents"), where("tid", "==", t.id)),
+      (s, whole) => setState(whole && s.size ? { id, sum: s.docs.reduce((n, d) => n + (d.data() as StoredEvent).delta, 0) } : null),
+      (e) => { console.error(e); setState(null); });
+  }, [id, counted, playerId, t.id]);
+  return counted && state?.id === id ? state.sum : null;
+}
+
+/**
+ * What the club's last finalized night did to each player's rating (playerId → points), with its date. Read once per
+ * device and ranking, then remembered: a night is about 100 records and the free plan counts reads.
+ */
+export function useLastNight(clubId: string, players: Player[] | null): { date: string; changes: Record<string, number> } | null {
+  const [found, setFound] = useState<{ stamp: string; date: string; changes: Record<string, number> } | null>(null);
+  // Changes when any rating here does: a new night, an undo, a recalculation.
+  const stamp = useMemo(() => players && `${clubId}|${clubRanking(players, clubId).map((r) => `${r.p.id}${r.s.rating}/${r.s.ratedMatches}`).join()}`, [players, clubId]);
+  useEffect(() => {
+    if (!stamp || stamp === `${clubId}|`) return;
+    const key = `x3.lastNight.${clubId}`;
+    try {
+      const saved = JSON.parse(localStorage.getItem(key) ?? "null");
+      if (saved?.stamp === stamp) { setFound(saved); return; }
+    } catch { /* read it again */ }
+    let on = true;
+    (async () => {
+      // From the server: the phone may hold only some of these, and the result is kept.
+      const nights = await getDocsFromServer(query(collection(db, "tournaments"), where("clubId", "==", clubId), orderBy("date", "desc"), limit(8)));
+      const night = nights.docs.find((d) => d.data().finalizedAt);
+      if (!night || !on) return;
+      const date = String(night.data().date);
+      const events = await getDocsFromServer(query(collectionGroup(db, "ratingEvents"), where("date", "==", date)));
+      if (!on || !events.size) return;
+      const next = { stamp, date, changes: nightChanges(events.docs.map((d) => ({ ...(d.data() as StoredEvent), playerId: d.ref.parent.parent!.id })), night.id) };
+      setFound(next);
+      try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* asked again next time */ }
+    })().catch((e) => console.error(e));
+    return () => { on = false; };
+  }, [stamp, clubId]);
+  return found?.stamp === stamp ? found : null;
 }
 
 /** Every club's public name (clubNames), by name; null while loading. */
@@ -318,7 +441,7 @@ export function useClubEntries(clubId: string | undefined): Entry[] | null {
   const [list, setList] = useState<Entry[] | null>(null);
   useEffect(() => {
     if (!clubId) return;
-    return onSnapshot(query(collectionGroup(db, "entries"), where("clubId", "==", clubId)), (s) => {
+    return listenWhole(`entries.${clubId}`, query(collectionGroup(db, "entries"), where("clubId", "==", clubId)), (s) => {
       setList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
     }, (e) => { console.error(e); setList([]); });
   }, [clubId]);
@@ -351,4 +474,21 @@ export function useTeamsOnce(ids: string[]): Record<string, Team[]> {
     });
   }, [key]);
   return byId;
+}
+
+/** How many of the club's nights back "recent partners" goes. */
+export const RECENT_NIGHTS = 3;
+
+/** Who partnered whom on the club's last nights before this one (pairKey), to keep them apart in "Make teams". null when it can't be read in time. */
+export async function recentPartners(t: Pick<Tournament, "id" | "clubId" | "date">): Promise<Set<string> | null> {
+  const load = async () => {
+    const nights = await getDocsFromServer(query(collection(db, "tournaments"), where("clubId", "==", t.clubId), where("date", "<=", t.date), orderBy("date", "desc"), limit(RECENT_NIGHTS + 1)));
+    const ids = nights.docs.map((d) => d.id).filter((id) => id !== t.id).slice(0, RECENT_NIGHTS);
+    const teams = await Promise.all(ids.map((id) => getDocsFromServer(collection(db, "tournaments", id, "teams"))));
+    return new Set(teams.flatMap((s) => s.docs).flatMap((d) => {
+      const [a, b] = (d.data() as Team).playerIds ?? [];
+      return a && b ? [pairKey(a, b)] : [];
+    }));
+  };
+  return withTimeout(load(), 5_000).catch((e) => { console.error(e); return null; });
 }
