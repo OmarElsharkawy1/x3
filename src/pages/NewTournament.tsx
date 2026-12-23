@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { GoHome, useNav } from "../nav";
@@ -21,6 +22,7 @@ export default function NewTournament() {
   // Starts as the club's last night was: same size and match length, unless something was already picked.
   const last = useClubTournaments(s.membership?.clubId)?.[0];
   const picked = useRef(false);
+  useTitle("New tournament");
   useEffect(() => {
     if (!last || picked.current) return;
     picked.current = true;

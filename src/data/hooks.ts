@@ -215,11 +215,7 @@ export function useRatingsState(): Record<string, string> | null {
   return stale;
 }
 
-/**
- * Live: a player's rating events, newest first, pageSize at a time. events is null while loading;
- * more is null when every event is shown.
- */
-/** A player's rated matches at one club, newest first, `pageSize` at a time. */
+/** Live: a player's rated matches at one club, newest first, `pageSize` at a time. `more` is null when all are shown. */
 export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
   const [shown, setShown] = useState(pageSize);
   const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean } | null>(null);

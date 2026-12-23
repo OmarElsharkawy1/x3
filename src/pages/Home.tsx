@@ -22,7 +22,7 @@ function SignIn({ error }: { error: string | null }) {
   return (
     <div className="center">
       <div className="welcome">
-        <div><span className="bigmark">X3</span><div className="bigpadel">PADEL</div></div>
+        <h1><span className="bigmark">X3</span>{" "}<span className="bigpadel">PADEL</span></h1>
         <p className="muted">Friendly padel tournaments in Cairo. Organizers sign in to set up teams and log scores. Players open the tournament link they were sent.</p>
         <button className="btn primary" disabled={busy} onClick={async () => {
           setBusy(true); setErr(null);

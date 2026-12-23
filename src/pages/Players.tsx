@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { useState } from "react";
 import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
@@ -19,6 +20,7 @@ const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("e
 
 /** The one player list every club shares (admins only): add, rename or give a nickname, and delete players your clubs added. */
 export default function Players() {
+  useTitle("Players");
   const s = useSessionContext();
   const players = useAllPlayers();
   const online = useOnline();

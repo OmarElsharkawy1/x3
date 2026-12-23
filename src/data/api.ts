@@ -300,11 +300,8 @@ export async function addPlayer(clubId: string, uid: string, rawName: string): P
 }
 
 /**
- * Renames a player, keeping their ID, history and rating. Frees the old name.
- * Any club's admins can rename: `clubId` is the club you're renaming in.
- */
-/**
- * Renames a player and, when `rawNickname` is given, sets their nickname ("" removes it), in one write. Without it the
+ * Renames a player, keeping their ID, history and rating, and frees the old name. Any club's admins can: `clubId` is
+ * the club you're renaming in. When `rawNickname` is given it also sets their nickname ("" removes it), in one write. Without it the
  * nickname stays as it is. Uniqueness of a nickname is checked by the page (checkNickname), its format here and by the rules.
  */
 export async function renamePlayer(p: Player, rawName: string, clubId: string, rawNickname?: string): Promise<Player> {

@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { useState } from "react";
 import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
@@ -5,6 +6,7 @@ import { useClubAdmins, useMoneyAccessIds } from "../data/hooks";
 import { cancelInvite, grantMoney, inviteAdmin, removeAdmin, revokeMoney } from "../data/api";
 
 export default function Admins() {
+  useTitle("Admins");
   const s = useSessionContext();
   const { admins, invites } = useClubAdmins(s.membership?.clubId);
   const [email, setEmail] = useState("");

@@ -16,8 +16,8 @@ export default function TeamSchedule({ t, groups, n, matches, labels }: {
     });
   const mine = useContext(MyTeam);
   return (
-    <div className="tablebox">
-      <h3>Team schedule</h3>
+    <div className="tablebox" role="region" aria-label="Team schedule" tabIndex={0}>
+      <h2>Team schedule</h2>
       <table className="sched">
         <thead>
           <tr><th className="team">Team</th>

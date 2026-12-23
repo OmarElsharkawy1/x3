@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { GoHome } from "../nav";
@@ -18,6 +19,7 @@ const splitText = (split: Split) =>
 
 /** Money across all nights: totals, the fund, each person's share, who still owes, and the weekday profit rules. */
 export default function Finances() {
+  useTitle("Finances");
   const s = useSessionContext();
   const access = useMoneyAccess(s.membership, s.user?.uid);
   if (s.loading || (s.membership && access === null)) return <div className="center muted">Loading…</div>;

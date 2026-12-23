@@ -1,0 +1,46 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, fitsWidth, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
+
+const ALL: Record<string, [number, number]> = {};
+for (const g of ["A", "B"]) for (const r of [0, 1, 2]) for (const k of [0, 1]) ALL[`${g}-r${r}-${k}`] = [5, 2];
+
+/** Every screen, in both themes, at the narrowest phone: readable colours, names on every control, nothing off the side, nothing too small to tap. */
+for (const theme of ["light", "dark"] as const) {
+  test(`every screen is readable and usable, ${theme}`, async ({ page, omar }) => {
+    test.setTimeout(60_000);
+    expect(omar).toBeTruthy();
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.addInitScript((t) => { localStorage.setItem("x3.theme", t); localStorage.setItem("x3.me", "p1"); }, theme);
+    await put({ "clubNames/sh": { name: "SH-Padel" }, "players/p1": { name: PLAYERS[0].name, nameKey: "adamnabil", clubId: "x3", uid: null, createdBy: "s", ratedMatches: 3, ratings: { x3: { rating: 1010, ratedMatches: 3 } } } });
+    await seedNight("n1", { date: "2026-12-24", teams: true, paid: ["p1"], scores: { ...ALL, SF1: [5, 3], SF2: [6, 2], F: [4, 6] } });
+    await seedNight("n2", { date: "2026-12-25", teams: true, scores: { ...ALL, SF1: [5, 5], SF2: [6, 2] } }); // a tiebreak to pick
+    await page.goto("/");
+    const problems: string[] = [];
+    const check = async (screen: string) => {
+      const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]).analyze();
+      for (const v of r.violations) for (const n of v.nodes.slice(0, 4)) problems.push(`${screen}: ${v.id} ${n.target.join(" ")} ${n.any[0]?.message.replace(/^.*contrast of/, "contrast") ?? ""}`);
+      const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input, a.btn, a.card, a.rank-row, header a")].flatMap((e) => {
+        const b = e.getBoundingClientRect();
+        return b.width && b.height && b.height < 43.5 ? [`${e.className || e.tagName} "${(e.textContent ?? "").slice(0, 20)}" ${Math.round(b.height)}px`] : [];
+      }));
+      new Set(small).forEach((s) => problems.push(`${screen}: small ${s}`));
+      await fitsWidth(page);
+    };
+    await page.getByRole("button", { name: "Sign in with Google" }).waitFor();
+    await check("sign in");
+    await signIn(page);
+    await check("home");
+    for (const [name, path, ready] of [
+      ["matches", "/t/n1", ".champ"], ["standings", "/t/n1#standings", ".tablebox"], ["teams", "/t/n1#teams", ".np-list"], ["money", "/t/n1#money", ".card"],
+      ["tiebreak", "/t/n2", ".tb"], ["new", "/new", "#tName"], ["players", "/players", "text=Adam Nabil"], ["admins", "/admins", "text=omar@example.com"], ["finances", "/finances", "h1"],
+      ["rankings", "/rankings", "text=SH-Padel"], ["club ranking", "/rankings/c/x3", ".rank-list"], ["player", "/rankings/c/x3/p/p1", "h1"],
+    ]) {
+      await page.goto("about:blank");
+      await page.goto(path);
+      await page.locator(ready).first().waitFor();
+      await page.waitForTimeout(250);
+      await check(name);
+    }
+    expect(problems.join("\n")).toBe("");
+  });
+}

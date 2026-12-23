@@ -46,7 +46,7 @@ export default function App() {
       <header className="appbar">
         <BackButton />
         <UpLink to="/" className="brand" aria-label="X3 Padel home">
-          <span className="x3">X3</span>
+          <span className="x3">X3</span>{" "}
           <span className="padel">PADEL</span>
         </UpLink>
         <span className="spacer" />

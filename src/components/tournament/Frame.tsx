@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { UpLink } from "../../nav";
 import type { Match, Team, Tournament } from "../../lib/types";
 import Header from "./Header";
 import RatingsBar, { StaleBanner } from "./RatingsBar";
+import { useTitle } from "../../lib/useTitle";
 import { useMe } from "../../lib/me";
 import { MyTeam, type Labels } from "./shared";
 
@@ -27,18 +28,28 @@ export default function Frame({ t, teams, matches, labels, isAdmin, canMoney, si
   const go = (x: Tab) => { setTab(x); history.replaceState(history.state, "", `#${x}`); };
   const tabs = canMoney ? TABS : TABS.filter((x) => x !== "money");
   const shown: Tab = tabs.includes(tab) ? tab : "matches";
+  // Left and right move between the tabs, as people using a keyboard or screen reader expect.
+  const arrows = (e: KeyboardEvent) => {
+    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!step) return;
+    const to = tabs[(tabs.indexOf(shown) + step + tabs.length) % tabs.length];
+    go(to);
+    document.getElementById(`tab-${to}`)?.focus();
+  };
+  useTitle(t.name);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
 
   return (
     <MyTeam.Provider value={myTeam}>
       <Header t={t} teams={teams} matches={matches} labels={labels} isAdmin={isAdmin} flash={flash} subtitle={subtitle} endTime={endTime} />
       {isAdmin && <StaleBanner t={t} flash={flash} hidden={rating} />}
-      <div className="tabs" role="tablist">
+      <div className="tabs" role="tablist" aria-label="Tournament" onKeyDown={arrows}>
         {tabs.map((x) => (
-          <button key={x} role="tab" aria-selected={shown === x} onClick={() => go(x)}>{TAB_NAMES[x]}</button>
+          <button key={x} id={`tab-${x}`} role="tab" aria-selected={shown === x} aria-controls="tabpanel" tabIndex={shown === x ? 0 : -1}
+            onClick={() => go(x)}>{TAB_NAMES[x]}</button>
         ))}
       </div>
-      {children(shown, flash)}
+      <div className="tabpanel" id="tabpanel" role="tabpanel" aria-labelledby={`tab-${shown}`}>{children(shown, flash)}</div>
       {isAdmin && shown === "matches" && <RatingsBar t={t} teams={teams} matches={matches} flash={flash} onBusy={setRating} />}
       <div><Link className="btn" to={`/rankings/c/${t.clubId}`}>Player rankings</Link></div>
       {!isAdmin && (

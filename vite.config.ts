@@ -39,7 +39,9 @@ export default defineConfig({
       workbox: {
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/__\//],
-        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"]
+        globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
+        // Only WhatsApp and the like fetch the link preview card.
+        globIgnores: ["brand/share.png"]
       }
     })
   ],

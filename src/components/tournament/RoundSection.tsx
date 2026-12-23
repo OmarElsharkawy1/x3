@@ -35,7 +35,7 @@ export function Slot({ id, time, label, rest, ms, live = false, closed, onToggle
 }) {
   return (
     <section className={live ? "slot live" : "slot"}>
-      <button type="button" className="slot-head" aria-expanded={!closed} aria-controls={`slot-${id}`} onClick={onToggle}>
+      <button type="button" className="slot-head" aria-expanded={!closed} aria-controls={closed ? undefined : `slot-${id}`} onClick={onToggle}>
         <span className="slot-text">
           <span className="time">{time}</span>
           <span className="label">{label}</span>

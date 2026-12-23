@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { UpLink } from "../nav";
@@ -55,6 +56,8 @@ export function ClubRankings() {
   const [toast, setToast] = useState<string | null>(null);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
   const ranked = useMemo(() => clubRanking(players ?? [], clubId), [players, clubId]);
+  const clubName = clubs?.find((c) => c.id === clubId)?.name;
+  useTitle(clubName && `${clubName} rankings`);
   const lastNight = useLastNight(clubId, players);
   const me = useMe();
 

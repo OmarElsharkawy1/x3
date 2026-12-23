@@ -50,8 +50,7 @@ service cloud.firestore {
 
     match /clubs/{clubId} {
       allow read: if isAdmin(clubId);
-      // Invite-only: clubs aren't created from the app, so signing in gives an
-      // uninvited person nothing to manage. To let an owner start a club, use:
+      // Invite-only: clubs aren't created from the app. To let an owner start a club, use:
       //   allow create: if signedIn() && request.resource.data.ownerUid == request.auth.uid;
       allow create: if false;
       allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
@@ -143,6 +142,7 @@ service cloud.firestore {
       allow read: if true;
       // A new player has no club numbers yet. An app that hasn't updated still sends rating: 1000.
       allow create: if isAdmin(request.resource.data.clubId) && validName(request.resource.data)
+        && validNickname(request.resource.data)
         && request.resource.data.get("rating", 1000) == 1000 && !("ratings" in request.resource.data)
         && request.resource.data.ratedMatches == 0
         && request.resource.data.uid == null && request.resource.data.createdBy == request.auth.uid

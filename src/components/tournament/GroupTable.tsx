@@ -8,8 +8,8 @@ export default function GroupTable({ group, rows, labels, note, out = false, dra
 }) {
   const mine = useContext(MyTeam);
   return (
-    <div className="tablebox">
-      <h3><span className="dot" style={{ background: GROUP_COLOR[group] }} />Group {group}</h3>
+    <div className="tablebox" role="region" aria-label={`Group ${group} table`} tabIndex={0}>
+      <h2><span className="dot" style={{ background: GROUP_COLOR[group] }} />Group {group}</h2>
       <table>
         <thead><tr><th className="team">Team</th><th>P</th><th>W</th>{draws && <th>D</th>}<th>L</th><th>+/-</th><th>Pts</th></tr></thead>
         <tbody>

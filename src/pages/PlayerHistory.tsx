@@ -1,3 +1,4 @@
+import { useTitle } from "../lib/useTitle";
 import { useMemo } from "react";
 import RatingChart from "../components/RatingChart";
 import { playerStats, ratingLine } from "../lib/playerStats";
@@ -34,6 +35,7 @@ export default function PlayerHistory() {
   const byId = useMemo(() => new Map((players ?? []).map((p) => [p.id, p])), [players]);
   const name = (id: string) => byId.get(id)?.name ?? "Unknown player";
   const club = clubs?.find((c) => c.id === clubId)?.name ?? "this club";
+  useTitle(byId.get(playerId)?.name);
   const back = <div><UpLink to={`/rankings/c/${clubId}`}>← {club} rankings</UpLink></div>;
 
   if (players === null || clubs === null) return <div className="center muted">Loading…</div>;
