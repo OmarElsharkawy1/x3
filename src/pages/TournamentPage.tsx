@@ -32,7 +32,7 @@ export default function TournamentPage() {
   const data = useTournament(id);
 
   const teamPlayers = useTeamPlayers(data.teams);
-  const labels = useMemo(() => teamLabels(data.teams, teamPlayers.players), [data.teams, teamPlayers.players]);
+  const labelled = useMemo(() => teamLabels(data.teams, teamPlayers.players), [data.teams, teamPlayers.players]);
 
   const t = data.tournament;
   // You edit a tournament if you're an admin of its club, whichever of your clubs is current.
@@ -41,11 +41,12 @@ export default function TournamentPage() {
   // Money is private: only the owner and the admins the owner allows ever get the tab, in clubs with Finances.
   const canMoney = useCanSeeMoney(tm, s.user?.uid) && isAdmin;
 
-  // Wait for the players' names once. After that, a night's first players (an empty night's
-  // first Save teams) mustn't take the page back to Loading: that would drop the toast and the tab.
-  const shown = useRef<string | undefined>(undefined);
-  if (!data.loading && !teamPlayers.loading) shown.current = id;
-  if (data.loading || (teamPlayers.loading && shown.current !== id)) return <Loading what="the tournament" rows={5} head />;
+  // Wait for the players' names once. After that, new players on a team mustn't take the page back to Loading (that
+  // would drop the toast and the tab): the teams as they were stay until the new names are here.
+  const shown = useRef<{ id?: string; teams: Team[]; labels: Labels }>({ teams: [], labels: {} });
+  if (!data.loading && !teamPlayers.loading) shown.current = { id, teams: data.teams, labels: labelled };
+  if (data.loading || shown.current.id !== id) return <Loading what="the tournament" rows={5} head />;
+  const { teams, labels } = shown.current;
   if (data.notFound || !t) {
     return (
       <div className="center"><div className="welcome">
@@ -57,16 +58,16 @@ export default function TournamentPage() {
   }
 
   const uid = s.user?.uid ?? "";
-  const common = { t, teams: data.teams, matches: data.matches, entries: data.entries, unsent: data.unsent, labels, isAdmin, canMoney, uid, signedIn: Boolean(s.user) };
+  const common = { t, teams, matches: data.matches, entries: data.entries, unsent: data.unsent, labels, isAdmin, canMoney, uid, signedIn: Boolean(s.user) };
   if (t.format === "cup12") return <CupPage {...common} players={teamPlayers.players} />;
 
   return (
     <Frame {...common} endTime={endTime(t)}>
       {(tab, flash) => <>
-        {tab === "matches" && <MatchesTab flash={flash} t={t} teams={data.teams} matches={data.matches} labels={labels} players={teamPlayers.players} isAdmin={isAdmin} uid={uid} />}
-        {tab === "standings" && <StandingsTab t={t} teams={data.teams} matches={data.matches} labels={labels} />}
-        {tab === "teams" && <TeamsTab t={t} teams={data.teams} matches={data.matches} entries={data.entries} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
-        {tab === "money" && <Suspense fallback={<Loading what="money" />}><MoneyTab t={t} teams={data.teams} players={teamPlayers.players} entries={data.entries} /></Suspense>}
+        {tab === "matches" && <MatchesTab flash={flash} t={t} teams={teams} matches={data.matches} labels={labels} players={teamPlayers.players} isAdmin={isAdmin} uid={uid} />}
+        {tab === "standings" && <StandingsTab t={t} teams={teams} matches={data.matches} labels={labels} />}
+        {tab === "teams" && <TeamsTab t={t} teams={teams} matches={data.matches} entries={data.entries} labels={labels} isAdmin={isAdmin} uid={uid} flash={flash} />}
+        {tab === "money" && <Suspense fallback={<Loading what="money" />}><MoneyTab t={t} teams={teams} players={teamPlayers.players} entries={data.entries} /></Suspense>}
       </>}
     </Frame>
   );

@@ -123,6 +123,28 @@ test("a phone that holds part of a list never shows it as the whole", async ({ p
   expect(await seen()).toEqual(["Won2Drawn1Lost1Games won52%"]);
 });
 
+test("a whole list stays whole: the phone's part doesn't come back a few seconds later", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  const x = PLAYERS[19];
+  await put({ "players/p20": { name: x.name, nameKey: "karimsamir", clubId: "x3", uid: null, createdBy: "seed", ratedMatches: 1, ratings: { x3: { rating: 1100, ratedMatches: 1 } } } });
+  await page.goto("/t/new"); // the phone now has sixteen of the players…
+  await expect(page.locator(".match").first()).toContainText("Adam Nabil");
+  await page.goto("/rankings/c/x3");
+  await expect(page.locator(".rank-list .delta").first()).toBeVisible(); // …and the last night's matches
+  await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("x3.whole.")).forEach((k) => localStorage.removeItem(k)));
+  await page.goto("about:blank"); // someone new is rated while the app is closed
+  await put({ "players/p21": { name: "Late Joiner", nameKey: "latejoiner", clubId: "x3", uid: null, createdBy: "seed", ratedMatches: 1, ratings: { x3: { rating: 1200, ratedMatches: 1 } } } });
+  const player = await context.newPage();
+  await Promise.all([page.goto("/rankings/c/x3"), player.goto("/rankings/c/x3/p/p1")]);
+  await expect(page.locator(".rank-list li")).toHaveCount(5);
+  await expect(player.locator(".stats")).toHaveText("Won2Drawn1Lost1Games won52%");
+  await page.waitForTimeout(6000);
+  await expect(page.locator(".rank-list li")).toHaveCount(5);
+  await expect(player.locator(".stats")).toHaveText("Won2Drawn1Lost1Games won52%");
+  await expect(player.getByText("These are the matches saved on this phone.")).toHaveCount(0);
+});
+
 test("with no signal a player's page says it only has this phone's matches", async ({ page, context, omar }) => {
   expect(omar).toBeTruthy();
   await seedRatings();
