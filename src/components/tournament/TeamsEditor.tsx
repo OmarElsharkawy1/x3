@@ -106,7 +106,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
       </div>
       {canMake && (
         <div className="make">
-          <button type="button" className={(made && editing) || teams.some((x) => x.playerIds?.length) ? "btn" : "btn primary"} disabled={making || tooMany > 0} onClick={() => void make()}>
+          <button type="button" className={(made && editing) || teams.some((x) => x.playerIds?.length) ? "btn" : "btn primary"} disabled={making || tooMany > 0 || !clubPlayers} onClick={() => void make()}>
             {making ? "Making teams…" : made && editing ? "Make different teams" : "Make balanced teams"}
           </button>
           <p className="muted small" role="status">
@@ -140,7 +140,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
       )}
       {editing && (
         <>
-          <TeamPlayersFields n={n} groups={groups} values={seats} onChange={setSeats} online={online} hints={hints}
+          <TeamPlayersFields n={n} groups={groups} values={seats} onChange={setSeats} loading={clubPlayers === null} online={online} hints={hints}
             players={typed ? clubPlayers ?? [] : lists.night}
             {...(typed ? {} : { others: lists.others, notPaid: lists.notPaid, onPickOther: (id: string) => addEntry(t, id, uid) })}
             onAdd={(name) => addPlayer(t.clubId, uid, name)} />

@@ -31,7 +31,7 @@ export default function PlayerHistory() {
   const { clubId = "", playerId = "" } = useParams();
   const players = useAllPlayers();
   const clubs = useClubNames();
-  const { events, more } = usePlayerEvents(playerId, clubId);
+  const { events, more, whole } = usePlayerEvents(playerId, clubId);
   const byId = useMemo(() => new Map((players ?? []).map((p) => [p.id, p])), [players]);
   const name = (id: string) => byId.get(id)?.name ?? "Unknown player";
   const club = clubs?.find((c) => c.id === clubId)?.name ?? "this club";
@@ -55,7 +55,7 @@ export default function PlayerHistory() {
   const here = clubStanding(p, clubId);
   const stats = playerStats(events ?? []);
   const line = ratingLine(events ?? []);
-  const span = more ? `Last ${events!.length} matches` : `All ${events?.length ?? 0} matches`;
+  const span = more || !whole ? `Last ${events!.length} matches` : `All ${events?.length ?? 0} matches`;
   return (
     <div className="stack" style={{ maxWidth: 620 }}>
       {back}
@@ -88,7 +88,8 @@ export default function PlayerHistory() {
       )}
       <p className="muted small">{NOTE}</p>
       {events === null && <div className="muted">Loading matches…</div>}
-      {events?.length === 0 && <div className="card"><p className="muted">No rated matches at {club} yet.</p></div>}
+      {!whole && events !== null && <p className="muted small">These are the matches saved on this phone. Connect to see them all.</p>}
+      {whole && events?.length === 0 && <div className="card"><p className="muted">No rated matches at {club} yet.</p></div>}
       {!!events?.length && (
         <div className="card stack">
           <ol className="hist-list">

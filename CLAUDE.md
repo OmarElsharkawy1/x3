@@ -178,6 +178,7 @@ tournaments/{tid}/entries/{playerId}  public read; the night's list: paid (bool)
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.
 - **Fonts** (Montserrat, Inter) ship with the app in `src/assets/fonts`: no request to Google, and they work offline. Not preloaded on purpose (it slowed the first load).
 - **Loading:** Firebase and React are separate files that rarely change, and organizer screens, the Money tab and the image code load when opened. `index.html` draws the top bar before any code runs. Keep new organizer-only code out of the main file.
+- **Part of a list isn't the list:** a tournament page fetches only its own players, so the phone's first answer to "all players" can be a part. Lists where that would mislead (all players, a player's matches, Finances' paid list) go through `listenWhole()` in `hooks.ts`: it waits for the server, unless the phone has had the whole list before. Use it for any new list like that.
 - **Offline organizer:** "no signal" and "two bars but nothing gets through" are different: test both (`offline.spec.ts`). Nothing on the way in may wait for a Firestore *write* (with no signal it never finishes). `loadMemberships` writes only when something changed.
 - **Link previews:** WhatsApp shows the same card for every page (`public/brand/share.png`, tags in `index.html`); a card per tournament would need a server. Search engines are asked not to list the app (`noindex`), because of players' names.
 

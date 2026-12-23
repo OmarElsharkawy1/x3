@@ -99,3 +99,19 @@ test("the list goes back to WhatsApp with who has paid", async ({ page, context,
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
     "*Padel Night*\nThursday 24 December, 9:00 PM\n\n1. Adam Nabil\n2. Basel Nabil ✅\n3. Dina Nabil\n\nPaid ✅ 1 of 3\nhttp://127.0.0.1:5199/t/n1");
 });
+
+test("a player box doesn't offer someone as new before the player list has arrived", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-24", teams: true });
+  await page.goto("/t/n1"); // a guest first: the phone holds only this night's players
+  await expect(page.locator(".match").first()).toContainText("Adam Nabil");
+  await signIn(page);
+  await context.route(/127\.0\.0\.1:8080/, async (r) => { await new Promise((ok) => setTimeout(ok, 300)); await r.continue().catch(() => {}); });
+  await page.goto("/t/n1#teams");
+  await page.getByRole("textbox", { name: "Add a player" }).fill("Karim Samir"); // p20, not on this night
+  const options = page.getByRole("listbox");
+  await expect(options).toContainText("Loading the player list…");
+  await expect(options.getByText("as a new player")).toHaveCount(0);
+  await expect(options.getByRole("button", { name: "Karim Samir" })).toBeVisible();
+  await expect(options.getByText("as a new player")).toHaveCount(0);
+});

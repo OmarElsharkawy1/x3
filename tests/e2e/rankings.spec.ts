@@ -95,3 +95,41 @@ test("with no signal the last night's changes aren't worked out from the few rec
   expect(await page.evaluate(() => localStorage.getItem("x3.lastNight.x3"))).toBeNull();
   await expect(page.locator(".rank-list .delta")).toHaveCount(0);
 });
+
+test("a phone that holds part of a list never shows it as the whole", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  const x = PLAYERS[19]; // rated, but on neither night's teams, so the tournament page doesn't fetch them
+  await put({ "players/p20": { name: x.name, nameKey: "karimsamir", clubId: "x3", uid: null, createdBy: "seed", ratedMatches: 1, ratings: { x3: { rating: 1100, ratedMatches: 1 } } } });
+  // Everything each screen ever showed, however briefly.
+  await page.addInitScript(() => {
+    const seen = ((window as any).seen = new Set<string>());
+    new MutationObserver(() => {
+      const rows = document.querySelectorAll(".rank-row").length;
+      if (rows) seen.add(`${rows} ranked`);
+      const stats = document.querySelector(".stats")?.textContent;
+      if (stats) seen.add(stats);
+    }).observe(document, { childList: true, subtree: true, characterData: true });
+  });
+  await context.route(/127\.0\.0\.1:8080/, async (r) => { await new Promise((ok) => setTimeout(ok, 250)); await r.continue().catch(() => {}); });
+  const seen = () => page.evaluate(() => [...(window as any).seen]);
+  await page.goto("/t/new");
+  await expect(page.locator(".match").first()).toContainText("Adam Nabil");
+  await page.goto("/rankings/c/x3");
+  await expect(page.locator(".rank-list .delta").first()).toBeVisible(); // it has read the last night: p1's two matches of four
+  expect(await seen()).toEqual(["4 ranked"]);
+  await page.goto("/rankings/c/x3/p/p1");
+  await expect(page.locator(".stats")).toHaveText("Won2Drawn1Lost1Games won52%");
+  expect(await seen()).toEqual(["Won2Drawn1Lost1Games won52%"]);
+});
+
+test("with no signal a player's page says it only has this phone's matches", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  await page.goto("/rankings/c/x3");
+  await expect(page.locator(".rank-list .delta").first()).toBeVisible();
+  await goOffline(context);
+  await page.goto("/rankings/c/x3/p/p1");
+  await expect(page.locator(".stats")).toBeVisible();
+  await expect(page.getByText("These are the matches saved on this phone. Connect to see them all.")).toBeVisible();
+});

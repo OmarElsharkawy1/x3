@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, collectionGroup, doc, documentId, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, where, type QuerySnapshot } from "firebase/firestore";
+import { collection, collectionGroup, doc, documentId, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, where, type Query, type QuerySnapshot } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import { pairKey } from "../lib/makeTeams";
@@ -212,12 +212,45 @@ export function useClubTournaments(clubId: string | undefined) {
   return list;
 }
 
+/** How long a list the phone may hold only part of waits for the server. A slow link needs a few round trips. */
+const WHOLE_WITHIN = 5000;
+
+/**
+ * Listens to a list the phone may hold only part of (a tournament page fetches just its own players). The first answer
+ * is then the phone's part, which would pass for everything: it's held back until the server answers, or for a moment
+ * when there's no answer. `whole` is false while it's only the phone's copy. With a `name`, the phone remembers it has
+ * had all of this list once: its copy is then whole, if a little old, and shows at once.
+ */
+function listenWhole(name: string | null, q: Query, next: (s: QuerySnapshot, whole: boolean) => void, fail: (e: unknown) => void): () => void {
+  const key = `x3.whole.${name}`;
+  let had = false;
+  try { had = name !== null && localStorage.getItem(key) === "1"; } catch { /* private mode */ }
+  let held: QuerySnapshot | null = null;
+  let waiting = !had;
+  let shown = "";
+  const show = (s: QuerySnapshot) => {
+    const whole = had || !s.metadata.fromCache;
+    if (shown === String(whole) && !s.docChanges().length) return; // only the metadata changed
+    shown = String(whole);
+    next(s, whole);
+  };
+  const timer = setTimeout(() => { waiting = false; if (held) show(held); }, navigator.onLine ? WHOLE_WITHIN : 0);
+  const stop = onSnapshot(q, { includeMetadataChanges: true }, (s: QuerySnapshot) => {
+    if (!s.metadata.fromCache) {
+      waiting = false;
+      if (name !== null && !had) { had = true; try { localStorage.setItem(key, "1"); } catch { /* it waits again next time */ } }
+    }
+    if (waiting) held = s; else show(s);
+  }, fail);
+  return () => { clearTimeout(timer); stop(); };
+}
+
 /** The one player list every club shares, live, sorted by name. null while loading (or when `on` is false). */
 export function useAllPlayers(on = true): Player[] | null {
   const [list, setList] = useState<Player[] | null>(null);
   useEffect(() => {
     if (!on) { setList(null); return; }
-    return onSnapshot(collection(db, "players"), (s) => {
+    return listenWhole("players", collection(db, "players"), (s) => {
       const players = s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Player, "id">) }));
       setList(players.sort((a, b) => a.name.localeCompare(b.name)));
     }, (e) => {
@@ -238,20 +271,20 @@ export function useRatingsState(): Record<string, string> | null {
   return stale;
 }
 
-/** Live: a player's rated matches at one club, newest first, `pageSize` at a time. `more` is null when all are shown. */
-export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null } {
+/** Live: a player's rated matches at one club, newest first, `pageSize` at a time. `more` is null when all are shown; `whole` is false when they're only the ones on this phone. */
+export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20): { events: StoredEvent[] | null; more: (() => void) | null; whole: boolean } {
   const [shown, setShown] = useState(pageSize);
-  const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean } | null>(null);
+  const [state, setState] = useState<{ id: string; events: StoredEvent[]; hasMore: boolean; whole: boolean } | null>(null);
   const id = `${clubId}|${playerId}`;
   useEffect(() => { setShown(pageSize); }, [id, pageSize]);
-  useEffect(() => onSnapshot(
+  useEffect(() => listenWhole(null,
     // One extra tells whether there are more.
     query(collection(db, "players", playerId, "ratingEvents"), where("clubId", "==", clubId), orderBy("key", "desc"), limit(shown + 1)),
-    (s) => setState({ id, events: s.docs.slice(0, shown).map((d) => ({ ...(d.data() as StoredEvent), playerId })), hasMore: s.docs.length > shown }),
-    (e) => { console.error(e); setState({ id, events: [], hasMore: false }); },
+    (s, whole) => setState({ id, whole, events: s.docs.slice(0, shown).map((d) => ({ ...(d.data() as StoredEvent), playerId })), hasMore: s.docs.length > shown }),
+    (e) => { console.error(e); setState({ id, whole: true, events: [], hasMore: false }); },
   ), [id, playerId, clubId, shown]);
   const mine = state?.id === id ? state : null;
-  return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null };
+  return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null, whole: mine?.whole ?? true };
 }
 
 /**
@@ -394,7 +427,7 @@ export function useClubEntries(clubId: string | undefined): Entry[] | null {
   const [list, setList] = useState<Entry[] | null>(null);
   useEffect(() => {
     if (!clubId) return;
-    return onSnapshot(query(collectionGroup(db, "entries"), where("clubId", "==", clubId)), (s) => {
+    return listenWhole(`entries.${clubId}`, query(collectionGroup(db, "entries"), where("clubId", "==", clubId)), (s) => {
       setList(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Entry, "id">) })));
     }, (e) => { console.error(e); setList([]); });
   }, [clubId]);

@@ -40,7 +40,7 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
       <h2>Players · {rows.length} · {paid} paid</h2>
       {isAdmin && <p className="muted small">{need} needed for {need / 2} teams</p>}
       {isAdmin && (
-        <PlayerPicker inputId="night-add" label="Add a player" value={null} players={all ?? []} taken={onList}
+        <PlayerPicker inputId="night-add" label="Add a player" value={null} players={all ?? []} loading={all === null} taken={onList}
           takenLabel={(s) => s} online={online} onChange={add} onAdd={(name) => addPlayerToNight(t, uid, name)} />
       )}
       {isAdmin && !pasting && (
