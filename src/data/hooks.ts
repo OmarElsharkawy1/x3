@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { onAuthStateChanged, getRedirectResult, type User } from "firebase/auth";
-import { collection, collectionGroup, doc, documentId, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import { collection, collectionGroup, doc, documentId, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, where, type QuerySnapshot } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { loadMemberships, switchClub as saveCurrentClub, type Membership, type Memberships } from "./api";
 import { pairKey } from "../lib/makeTeams";
@@ -105,6 +105,8 @@ export interface TournamentData {
   /** The night's players (tournaments/{tid}/entries), with their Paid ticks. */
   entries: Entry[];
   fromCache: boolean;
+  /** Matches whose score is still waiting on this phone. */
+  unsent: Set<string>;
 }
 
 /** Live tournament: the doc plus its teams, matches and player list. Works signed out (read-only). */
@@ -116,6 +118,8 @@ export function useTournament(id: string | undefined): TournamentData {
   const [loaded, setLoaded] = useState({ t: false, teams: false, matches: false, entries: false });
   const [notFound, setNotFound] = useState(false);
   const [fromCache, setFromCache] = useState(false);
+  const [pending, setPending] = useState(""); // matches with a score only this phone has
+  const unsent = useUnsent(pending);
 
   useEffect(() => {
     if (!id) return;
@@ -131,7 +135,8 @@ export function useTournament(id: string | undefined): TournamentData {
       setTeams(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Team, "id">) })));
       setLoaded((l) => ({ ...l, teams: true }));
     });
-    const u3 = onSnapshot(collection(db, "tournaments", id, "matches"), (s) => {
+    const u3 = onSnapshot(collection(db, "tournaments", id, "matches"), opts, (s: QuerySnapshot) => {
+      setPending(s.docs.filter((d) => d.metadata.hasPendingWrites).map((d) => d.id).join());
       setMatches(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Match, "id">) })));
       setLoaded((l) => ({ ...l, matches: true }));
     });
@@ -150,7 +155,25 @@ export function useTournament(id: string | undefined): TournamentData {
     matches,
     entries,
     fromCache,
+    unsent,
   };
+}
+
+/** Saving takes a moment on any signal: only a score still waiting after this is worth a word. */
+const SENT_WITHIN = 3000;
+
+/** The matches whose score has been waiting on this phone for a while. Empty again the moment it's sent. */
+function useUnsent(pending: string): Set<string> {
+  const [late, setLate] = useState("");
+  useEffect(() => {
+    if (!pending) { setLate(""); return; }
+    const timer = setTimeout(() => setLate(pending), SENT_WITHIN);
+    return () => clearTimeout(timer);
+  }, [pending]);
+  return useMemo(() => {
+    const now = new Set(pending.split(","));
+    return new Set(late.split(",").filter((id) => id && now.has(id)));
+  }, [late, pending]);
 }
 
 /**

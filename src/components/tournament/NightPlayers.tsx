@@ -22,7 +22,6 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
   const names = useMemo(() => new Map((all ?? []).map((p) => [p.id, p.name])), [all]);
   const rows = useMemo(() => nightRows(entries, names, teams, t.teamsPerGroup), [entries, names, teams, t.teamsPerGroup]);
   const onList = useMemo(() => new Map(entries.map((e) => [e.id, "on the list"])), [entries]);
-  const ids = useMemo(() => new Set(entries.map((e) => e.id)), [entries]);
   if (isTypedNight(teams, t.teamsPerGroup, entries)) return null;
 
   const need = neededPlayers(t);
@@ -51,7 +50,7 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
             onClick={() => void shareText(listText(t, rows, `${location.origin}/t/${t.id}`), flash)}>Share list</button>}
         </div>
       )}
-      {isAdmin && pasting && all && <PasteList t={t} uid={uid} all={all} onList={ids} online={online} flash={flash} onClose={() => setPasting(false)} />}
+      {isAdmin && pasting && all && <PasteList t={t} uid={uid} all={all} night={rows} teams={teams} need={need} online={online} flash={flash} onClose={() => setPasting(false)} />}
       {all && rows.length === 0 && <p className="muted">No players yet.</p>}
       {all && rows.length > 0 && (
         <ul className="np-list">

@@ -1,7 +1,7 @@
 // A night as it's being played: which round is on, and one player's own matches.
 import { cupBracket, CUP_QF, CUP_SLOTS } from "./cup";
 import { restingSlot, roundCount } from "./schedule";
-import { bracket, hasResult, koWinner } from "./standings";
+import { bracket, groupDone, hasResult, koWinner } from "./standings";
 import type { Match, Team, Tournament } from "./types";
 
 const isCup = (t: Pick<Tournament, "format">) => t.format === "cup12";
@@ -20,14 +20,25 @@ export function resolveMatches(t: Tournament, teams: Team[], matches: Match[]): 
   return matches.map((m) => (sides[m.id] ? { ...m, team1: sides[m.id][0], team2: sides[m.id][1] } : m));
 }
 
+/** Nothing left to enter: both scores, and in a knockout that ended level, who won the tiebreak. */
+export const isFinished = (m: Match) => hasResult(m) && (m.stage === "group" || m.score1 !== m.score2 || Boolean(m.tiebreakWinner));
+
 /**
- * The time slot being played, going by the scores: the last one with a score while it's incomplete, else the next
- * incomplete one. A score forgotten in an earlier round doesn't hold it back. null when nothing is left.
+ * The time slot being played, going by the scores: the first one not finished. A round with a forgotten score counts as
+ * finished once play has clearly moved on (two later scores), and so does one nobody entered once a later round is more
+ * than half in. One score typed in the wrong round, or a match played early, moves nothing. null when nothing is left.
  */
 export function currentSlot(matches: Match[]): number | null {
-  const last = Math.max(-1, ...matches.filter(hasResult).map((m) => m.slot));
-  const open = matches.filter((m) => !hasResult(m) && m.slot >= last).map((m) => m.slot);
-  return open.length ? Math.min(...open) : null;
+  const slots = [...new Set(matches.map((m) => m.slot))].sort((a, b) => a - b).map((slot) => {
+    const ms = matches.filter((m) => m.slot === slot);
+    return { slot, all: ms.length, done: ms.filter(isFinished).length };
+  });
+  const finished = (s: (typeof slots)[number]) => {
+    const later = slots.filter((x) => x.slot > s.slot);
+    return s.done === s.all || later.some((x) => x.done > x.all / 2)
+      || (s.done >= s.all / 2 && later.reduce((n, x) => n + x.done, 0) >= 2);
+  };
+  return slots.find((s) => !finished(s))?.slot ?? null;
 }
 
 /** Minutes since the night's start time, in Cairo. Negative before it; keeps counting past midnight. */
@@ -62,13 +73,14 @@ export interface MyMatch {
   score: [number, number] | null;
   result: "won" | "lost" | "drew" | null;
 }
-export interface MyNight { team: string; partner: string | null; rows: MyMatch[]; next: MyMatch | null; restSlot: number | null }
+export interface MyNight { team: string; partner: string | null; rows: MyMatch[]; next: MyMatch | null; restSlot: number | null; /** Their night is over: not through from the group, or beaten in a knockout. */ out: boolean }
 
 /** One player's team, matches (knockouts once they're through) and next match. null if they aren't on a team tonight. */
 export function myNight(t: Tournament, teams: Team[], matches: Match[], playerId: string | null): MyNight | null {
   const team = playerId ? teams.find((x) => x.slot <= t.teamsPerGroup && x.playerIds?.includes(playerId)) : undefined;
   if (!team) return null;
-  const rows = resolveMatches(t, teams, matches)
+  const all = resolveMatches(t, teams, matches);
+  const rows = all
     .filter((m) => m.team1 && m.team2 && (m.team1 === team.id || m.team2 === team.id))
     .sort((a, b) => a.slot - b.slot)
     .map((m): MyMatch => {
@@ -83,5 +95,7 @@ export function myNight(t: Tournament, teams: Team[], matches: Match[], playerId
   const now = currentSlot(matches);
   const next = rows.find((r) => !r.score && now !== null && r.slot >= now) ?? null;
   const rest = Array.from({ length: roundCount(t.teamsPerGroup) }, (_, r) => r).find((r) => restingSlot(t.teamsPerGroup, r) === team.slot);
-  return { team: team.id, partner: team.playerIds!.find((p) => p !== playerId) ?? null, rows, next, restSlot: rest ?? null };
+  const knockouts = all.filter((m) => m.stage !== "group" && (m.team1 === team.id || m.team2 === team.id));
+  const out = groupDone(team.group, matches) && knockouts.every((m) => { const w = koWinner(m, m.team1, m.team2); return w !== null && w !== team.id; });
+  return { out, team: team.id, partner: team.playerIds!.find((p) => p !== playerId) ?? null, rows, next, restSlot: rest ?? null };
 }

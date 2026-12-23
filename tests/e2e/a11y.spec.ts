@@ -7,7 +7,7 @@ for (const g of ["A", "B"]) for (const r of [0, 1, 2]) for (const k of [0, 1]) A
 /** Every screen, in both themes, at the narrowest phone: readable colours, names on every control, nothing off the side, nothing too small to tap. */
 for (const theme of ["light", "dark"] as const) {
   test(`every screen is readable and usable, ${theme}`, async ({ page, omar }) => {
-    test.setTimeout(60_000);
+    test.setTimeout(75_000);
     expect(omar).toBeTruthy();
     await page.setViewportSize({ width: 320, height: 700 });
     await page.addInitScript((t) => { localStorage.setItem("x3.theme", t); localStorage.setItem("x3.me", "p1"); }, theme);
@@ -20,7 +20,7 @@ for (const theme of ["light", "dark"] as const) {
       const r = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"]).analyze();
       for (const v of r.violations) for (const n of v.nodes.slice(0, 4)) problems.push(`${screen}: ${v.id} ${n.target.join(" ")} ${n.any[0]?.message.replace(/^.*contrast of/, "contrast") ?? ""}`);
       const small = await page.evaluate(() => [...document.querySelectorAll("button, select, input, a.btn, a.card, a.rank-row, header a")].flatMap((e) => {
-        const b = e.getBoundingClientRect();
+        const b = ((e as HTMLInputElement).type === "checkbox" ? e.closest("label") ?? e : e).getBoundingClientRect(); // a tick's whole row is the target
         return b.width && b.height && b.height < 43.5 ? [`${e.className || e.tagName} "${(e.textContent ?? "").slice(0, 20)}" ${Math.round(b.height)}px`] : [];
       }));
       new Set(small).forEach((s) => problems.push(`${screen}: small ${s}`));
@@ -41,6 +41,21 @@ for (const theme of ["light", "dark"] as const) {
       await page.waitForTimeout(250);
       await check(name);
     }
+    // Panels that open on a tap: the pasted list with every kind of row, and the team maker.
+    await seedNight("n3", { date: "2026-12-26", onList: 3 });
+    await page.goto("/t/n3#teams");
+    await page.getByRole("button", { name: "Paste a list" }).click();
+    await check("paste");
+    await page.getByLabel("Paste the list from WhatsApp").fill("Padel\n1. Adam Nabil ✅\n2. ~Basel Nabil~\n3. Karim\n4. Farah Nabil +1 ✅\n5. Islam Nabil (cancelled)\nReserves\n1. Hoda Nabil");
+    await page.getByRole("button", { name: "Check the names" }).click();
+    await page.getByRole("group", { name: "Reserves or not sure" }).waitFor();
+    await check("pasted list");
+    // While the night is on: finished rounds in one row, the round on now marked.
+    await page.clock.setFixedTime(new Date("2026-12-25T22:05:00+02:00"));
+    await page.goto("about:blank");
+    await page.goto("/t/n2");
+    await page.getByRole("button", { name: "3 rounds finished" }).waitFor();
+    await check("night on");
     expect(problems.join("\n")).toBe("");
   });
 }

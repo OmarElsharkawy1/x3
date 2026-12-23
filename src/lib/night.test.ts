@@ -22,6 +22,27 @@ describe("which round is on", () => {
     const { "A-r0-0": _, ...missing } = round(0);
     expect(currentSlot(night({ ...missing, ...round(1) }))).toBe(2);
   });
+  it("doesn't move for one score typed in the wrong round, or one match played early", () => {
+    expect(currentSlot(night({ ...round(0), "A-r2-0": [4, 3] }))).toBe(1);
+    const ten = buildMatches({ ...T, teamsPerGroup: 5 });
+    const r0 = Object.fromEntries(ten.filter((m) => m.slot === 0).map((m) => [m.id, [5, 2] as [number, number]]));
+    const r3 = ten.filter((m) => m.slot === 3).slice(0, 2).map((m) => [m.id, [5, 2]]);
+    expect(currentSlot(night({ ...r0, ...Object.fromEntries(r3) }, ten))).toBe(1); // two early courts don't either
+  });
+  it("moves past a forgotten score once the next round has two in", () => {
+    const { "A-r0-0": _, ...missing } = round(0);
+    expect(currentSlot(night({ ...missing, "A-r1-0": [4, 3] }))).toBe(0);
+    expect(currentSlot(night({ ...missing, "A-r1-0": [4, 3], "B-r1-0": [4, 3] }))).toBe(1);
+  });
+  it("moves past a round nobody entered once a later one is nearly full", () => {
+    const { "A-r1-0": _, ...most } = round(1);
+    expect(currentSlot(night(most))).toBe(1);
+  });
+  it("stays on a semi-final that's level until someone picks the tiebreak", () => {
+    const level = night({ ...round(0), ...round(1), ...round(2), SF1: [5, 5], SF2: [5, 1] });
+    expect(currentSlot(level)).toBe(3);
+    expect(currentSlot(level.map((m) => (m.id === "SF1" ? { ...m, tiebreakWinner: 1 as const } : m)))).toBe(4);
+  });
   it("is none when the final is played", () => {
     expect(currentSlot(night({ ...round(0), ...round(1), ...round(2), SF1: [5, 1], SF2: [5, 1], F: [5, 1] }))).toBeNull();
   });
@@ -65,6 +86,21 @@ describe("a player's night", () => {
     ]);
     expect(me.next?.opponent).toBe("A4");
     expect(me.rows[0].score).toEqual([5, 2]);
+  });
+  it("sends them to their own next match, whatever was scored early elsewhere", () => {
+    // Round 1 is done and one round-3 match was played early: the next match is still round 2.
+    const early = night({ ...round(0), "B-r2-0": [4, 3] });
+    expect(myNight(T, teams(4), early, "A1x")!.next).toMatchObject({ slot: 1, court: 1 });
+    // Their own round-3 match was the early one.
+    expect(myNight(T, teams(4), night({ ...round(0), "A-r2-0": [4, 3] }), "A1x")!.next).toMatchObject({ slot: 1 });
+  });
+  it("knows when they're out: the groups are done, or they lost their knockout", () => {
+    const groups = { ...round(0), ...round(1), ...round(2) };
+    expect(myNight(T, teams(4), night(round(0)), "A4x")!.out).toBe(false);
+    expect(myNight(T, teams(4), night(groups), "A1x")!.out).toBe(false);
+    expect(myNight(T, teams(4), night(groups), "A4x")!.out).toBe(true);
+    expect(myNight(T, teams(4), night({ ...groups, SF1: [5, 1] }), "B2x")!.out).toBe(true);
+    expect(myNight(T, teams(4), night({ ...groups, SF1: [5, 1] }), "A1x")!.out).toBe(false); // waiting for the final
   });
   it("says when they rest, on a 10-team night", () => {
     const ten = { ...T, teamsPerGroup: 5 as const };

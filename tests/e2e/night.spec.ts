@@ -1,4 +1,4 @@
-import { drop, expect, fitsWidth, seedNight, sealed, signIn, test } from "./fixtures";
+import { drop, expect, fitsWidth, put, read, seedNight, sealed, signIn, test } from "./fixtures";
 
 const ROUND1 = { "A-r0-0": [5, 2], "A-r0-1": [4, 3], "B-r0-0": [6, 1], "B-r0-1": [2, 5] } as Record<string, [number, number]>;
 /** Freeze the page's clock at a Cairo time (UTC+2 in winter); timers keep running. */
@@ -82,4 +82,61 @@ test("a score the database refuses is reported, and the old one comes back", asy
   await page.locator("#A-r0-0-1").fill("6");
   await expect(page.getByText("That wasn't saved.")).toBeVisible();
   await expect(page.locator("#A-r0-0-1")).toHaveValue("5");
+});
+
+/** Scores typed on another phone, straight into the database. */
+async function scored(tid: string, scores: Record<string, [number, number]>) {
+  for (const [id, [score1, score2]] of Object.entries(scores)) {
+    await put({ [`tournaments/${tid}/matches/${id}`]: { ...(await read(`tournaments/${tid}/matches/${id}`)), score1, score2 } });
+  }
+}
+const round = (r: number) => Object.fromEntries(["A", "B"].flatMap((g) => [0, 1].map((k) => [`${g}-r${r}-${k}`, [5, 2]]))) as Record<string, [number, number]>;
+
+test("a phone that opened the link in round 1 finds the round on now when it opens it again", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-24", teams: true });
+  await at(page, "2026-12-24T21:05");
+  await page.goto("/t/n1");
+  await expect(page.locator(".slot.live")).toContainText("Round 1");
+  await page.goto("about:blank");
+  await scored("n1", { ...round(0), ...round(1) });
+  await at(page, "2026-12-24T21:45");
+  await page.goto("/t/n1");
+  // The finished rounds are one row, and the round on now is the first with matches.
+  await expect(page.getByRole("button", { name: "2 rounds finished" })).toBeVisible();
+  await expect(page.locator("section.slot").first()).toContainText("Round 3");
+  await page.getByRole("button", { name: "2 rounds finished" }).click();
+  await expect(page.locator("section.slot")).toHaveCount(5);
+  await page.getByRole("button", { name: /Round 1/ }).click();
+  await expect(page.locator("section.slot").first().locator(".match")).toHaveCount(4);
+});
+
+test("a phone woken later in the night shows the round on now", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-24", teams: true });
+  await at(page, "2026-12-24T21:05");
+  await page.goto("/t/n1");
+  await expect(page.locator(".slot.live")).toContainText("Round 1");
+  await page.mouse.click(5, 5); // they've used the page: nothing may fold under their thumb now
+  const seen = (state: string) => page.evaluate((v) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => v });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, state);
+  await scored("n1", round(0));
+  await expect(page.locator(".slot.live")).toContainText("Round 2");
+  await expect(page.locator("section.slot").first().locator(".match")).toHaveCount(4); // still open
+  await seen("hidden");
+  await at(page, "2026-12-24T21:45");
+  await scored("n1", round(1));
+  await seen("visible");
+  await expect(page.getByRole("button", { name: "2 rounds finished" })).toBeVisible();
+});
+
+test("a player knocked out is told so", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-24", teams: true, scores: { ...round(0), ...round(1), ...round(2) } });
+  await at(page, "2026-12-24T22:05");
+  await page.goto("/t/n1");
+  await page.getByLabel("Pick your name").selectOption({ label: "Hoda Nabil" }); // A4
+  await expect(page.getByRole("region", { name: "Your matches" })).toContainText("No more matches for you tonight.");
 });

@@ -7,7 +7,7 @@ test("balanced teams are made from the list, can be made again, and are saved on
   // p1 is the strongest and p16 the weakest; last week p1 played with p2, p3 with p4…
   await put(Object.fromEntries(PLAYERS.slice(0, 16).map((p, i) => [`players/${p.id}`, {
     name: p.name, nameKey: p.name.toLowerCase().replace(" ", ""), clubId: "x3", ratedMatches: 4, uid: null, createdBy: "seed",
-    ratings: { x3: { rating: 1100 - i * 12.5, ratedMatches: 4 } },
+    ratings: i === 15 ? {} : { x3: { rating: 1100 - i * 12.5, ratedMatches: 4 } }, // p16 has never been rated here
   }])));
   await seedNight("last", { date: "2026-12-17", teams: true });
   await seedNight("n1", { date: "2026-12-24", onList: 16 });
@@ -16,6 +16,7 @@ test("balanced teams are made from the list, can be made again, and are saved on
   await page.getByRole("button", { name: "Make balanced teams" }).click();
   await expect(page.getByText("Balanced by X3's rankings: every team averages")).toBeVisible();
   await expect(page.getByText("Nobody has a partner from the last 3 nights.")).toBeVisible();
+  await expect(page.getByText("Galal Samir has no rating here yet, so counts as 1000.")).toBeVisible();
   expect(pairs(await list("tournaments/n1/teams"))).toEqual([]); // nothing saved yet
   await fitsWidth(page);
   await page.getByRole("button", { name: "Make different teams" }).click();
@@ -52,5 +53,6 @@ test("without a connection teams are still made, and it says the partners weren'
   await page.reload();
   await page.getByRole("button", { name: "Make balanced teams" }).click();
   await expect(page.getByText("Couldn't check who were partners recently: that needs a connection.")).toBeVisible();
+  await expect(page.getByText("Nobody on the list has a rating at X3 yet, so these teams are random.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Save teams" })).toBeVisible();
 });

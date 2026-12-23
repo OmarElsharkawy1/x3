@@ -66,7 +66,7 @@ export default function MyMatches({ t, teams, matches, labels, players }: {
         <button type="button" className="btn ghost sm" onClick={() => { setMe(null); setOpen(false); }}>Not you?</button>
       </div>
       {items.length > 0 && <ul className="me-list">{items.map((x) => x.el)}</ul>}
-      {!open && !mine.next && currentSlot(matches) !== null && <p className="muted small">No match waiting for you right now.</p>}
+      {!open && !mine.next && currentSlot(matches) !== null && <p className="muted small">{mine.out ? "No more matches for you tonight." : "No match waiting for you right now."}</p>}
       <button type="button" className="me-more" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? "Show less" : `Show all ${mine.rows.length} matches`}
       </button>

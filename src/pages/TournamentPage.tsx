@@ -11,7 +11,7 @@ import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 import { useNow } from "../lib/useNow";
 import Frame from "../components/tournament/Frame";
 import MatchCard from "../components/tournament/MatchCard";
-import { finishedSections, Slot, useCollapsed } from "../components/tournament/RoundSection";
+import { Rounds, type Section } from "../components/tournament/RoundSection";
 import Champions from "../components/tournament/Champions";
 import MyMatches from "../components/tournament/MyMatches";
 import GroupTable from "../components/tournament/GroupTable";
@@ -54,7 +54,7 @@ export default function TournamentPage() {
   }
 
   const uid = s.user?.uid ?? "";
-  const common = { t, teams: data.teams, matches: data.matches, labels, isAdmin, canMoney, uid, signedIn: Boolean(s.user) };
+  const common = { t, teams: data.teams, matches: data.matches, unsent: data.unsent, labels, isAdmin, canMoney, uid, signedIn: Boolean(s.user) };
   if (t.format === "cup12") return <CupPage {...common} entries={data.entries} players={teamPlayers.players} />;
 
   return (
@@ -81,36 +81,32 @@ function MatchesTab({ t, teams, matches, labels, players, isAdmin, uid }: {
   const by = (id: string) => matches.find((m) => m.id === id);
   const kos = (...ids: string[]) => ids.map(by).filter((m): m is Match => Boolean(m));
   const inRound = (r: number) => matches.filter((m) => m.stage === "group" && m.round === r).sort((x, y) => x.court - y.court);
-  const [isClosed, toggle] = useCollapsed(t.id, finishedSections(live, [
-    ...ROUNDS[n].map((_, r) => ({ id: `r${r}`, slot: r, ms: inRound(r) })), { id: "sf", slot: R, ms: kos("SF1", "SF2") },
-  ]));
+  const time = (slot: number) => slotTime(t.startTime, t.matchMinutes, slot);
+  const card = (m: Match | undefined, label: string, chip: string, t1: string | null, t2: string | null, ko?: { ph: [string, string]; waiting: string }) => m && (
+    <MatchCard key={m.id} t={t} m={m} label={label} chip={chip} t1={t1} t2={t2} labels={labels} isAdmin={isAdmin} uid={uid} {...ko} />
+  );
+  const sections: Section[] = [
+    ...ROUNDS[n].map((_, r): Section => {
+      const rest = restingSlot(n, r);
+      const ms = inRound(r);
+      return {
+        id: `r${r}`, slot: r, time: time(r), label: `Round ${r + 1}`, ms,
+        rest: rest ? <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span> : undefined,
+        body: ms.map((m) => card(m, `Group ${m.group} · Court ${m.court}`, m.group!, m.team1, m.team2)),
+      };
+    }),
+    { id: "sf", slot: R, time: time(R), label: "Semi-finals", ms: kos("SF1", "SF2"), body: <>
+      {card(by("SF1"), `SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`, "ko", b.sf1[0], b.sf1[1], { ph: ["1st Group A", "2nd Group B"], waiting: "Waiting for groups" })}
+      {card(by("SF2"), `SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`, "ko", b.sf2[0], b.sf2[1], { ph: ["1st Group B", "2nd Group A"], waiting: "Waiting for groups" })}
+    </> },
+    { id: "f", slot: R + 1, time: time(R + 1), label: "Final", ms: kos("F"),
+      body: card(by("F"), `Final · Court ${t.knockoutCourts.final}`, "ko", b.final[0], b.final[1], { ph: ["Winner SF1", "Winner SF2"], waiting: "Waiting for semis" }) },
+  ];
   return (
     <div className="stack" style={{ gap: 22 }}>
       <Champions champion={b.champion} sides={b.final} final={by("F")} labels={labels} />
       <MyMatches t={t} teams={teams} matches={matches} labels={labels} players={players} />
-      {ROUNDS[n].map((_, r) => {
-        const rest = restingSlot(n, r);
-        const ms = inRound(r);
-        return (
-          <Slot key={r} id={`r${r}`} time={slotTime(t.startTime, t.matchMinutes, r)} label={`Round ${r + 1}`} ms={ms} live={live === r}
-            closed={isClosed(`r${r}`)} onToggle={() => toggle(`r${r}`)}
-            rest={rest ? <span className="rest">Resting: <b style={{ color: "var(--ga)" }}>{teamName(labels, `A${rest}`)}</b> · <b style={{ color: "var(--gb)" }}>{teamName(labels, `B${rest}`)}</b></span> : undefined}>
-            {ms.map((m) => (
-              <MatchCard key={m.id} t={t} m={m} label={`Group ${m.group} · Court ${m.court}`} chip={m.group!}
-                t1={m.team1} t2={m.team2} labels={labels} isAdmin={isAdmin} uid={uid} />
-            ))}
-          </Slot>
-        );
-      })}
-      <Slot id="sf" time={slotTime(t.startTime, t.matchMinutes, R)} label="Semi-finals" ms={kos("SF1", "SF2")} live={live === R}
-        closed={isClosed("sf")} onToggle={() => toggle("sf")}>
-          {by("SF1") && <MatchCard t={t} m={by("SF1")!} label={`SF1 · 1st A v 2nd B · Court ${t.knockoutCourts.sf1}`} chip="ko" t1={b.sf1[0]} t2={b.sf1[1]} ph={["1st Group A", "2nd Group B"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
-          {by("SF2") && <MatchCard t={t} m={by("SF2")!} label={`SF2 · 1st B v 2nd A · Court ${t.knockoutCourts.sf2}`} chip="ko" t1={b.sf2[0]} t2={b.sf2[1]} ph={["1st Group B", "2nd Group A"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for groups" />}
-      </Slot>
-      <Slot id="f" time={slotTime(t.startTime, t.matchMinutes, R + 1)} label="Final" ms={kos("F")} live={live === R + 1}
-        closed={isClosed("f")} onToggle={() => toggle("f")}>
-          {by("F") && <MatchCard t={t} m={by("F")!} label={`Final · Court ${t.knockoutCourts.final}`} chip="ko" t1={b.final[0]} t2={b.final[1]} ph={["Winner SF1", "Winner SF2"]} labels={labels} isAdmin={isAdmin} uid={uid} waiting="Waiting for semis" />}
-      </Slot>
+      <Rounds tid={t.id} live={live} sections={sections} />
     </div>
   );
 }

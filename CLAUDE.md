@@ -45,9 +45,9 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
   - Reset teams clears all players and scores (the night's list and its Paid ticks stay).
   - Switching between 8 and 10 teams rebuilds the schedule and clears scores, after confirming. Going to 8 also takes the players off A5 and B5 (it asks first, even with no scores).
   - Clear all scores.
-- **Match night** (`src/lib/night.ts`): the Matches tab marks the round being played **On now**, folds the rounds already finished when the tab opens (never while someone is typing), and shows the champions at the top once the final is decided. **Your matches** (`MyMatches`): a player picks their name once per phone (`x3.me`, for every night) and sees their next match, court and opponent; their team is marked everywhere, and "You" shows on the ranking. No account. A score the database refuses says so and the old one comes back.
-- **The list from WhatsApp:** **Paste a list** on the Teams tab reads a copied message (numbers, ticks, chat stamps, "Ali & Omar"), adds the names it's sure of, and asks about the rest; a new player is only added when chosen, never by itself (a misspelling would put someone on the shared list twice). **Share list** sends it back with who has paid.
-- **Make balanced teams** (`src/lib/makeTeams.ts`): from the night's list and the club's ratings, strongest with weakest, groups dealt in a zig-zag, partners from the last 3 nights kept apart; "Make different teams" gives another as close. Nothing is saved until **Save teams**. Not offered on typed-name nights, finalized nights, once any score is in, or with too many on the list.
+- **Match night** (`src/lib/night.ts`): the Matches tab marks the round being played **On now** and shows the champions at the top once the final is decided. One score in the wrong round, or a match played early, doesn't move "On now"; a forgotten score doesn't hold it back (`currentSlot`). Finished rounds fold into one row ("4 rounds finished") when the tab opens or the phone comes back after 2 minutes away; after the first touch nothing folds (`Rounds` in `RoundSection.tsx`). A knockout that's level stays open until its tiebreak is picked. A score still waiting on the phone after 3 seconds says **Not sent yet** on its card (`unsent` from `useTournament`), whatever the phone thinks of its signal. **Your matches** (`MyMatches`): a player picks their name once per phone (`x3.me`, for every night) and sees their next match, court and opponent; their team is marked everywhere, and "You" shows on the ranking. No account. A score the database refuses says so and the old one comes back.
+- **The list from WhatsApp:** **Paste a list** on the Teams tab reads a copied message (`readList`) and shows everyone it found before anything is added, each with a tick: people playing start ticked; **reserves, "maybe" and cancelled people (struck through, "out", ❌) don't**. Unclear names are asked about, with a search through everyone; a "+1" asks who it is; lines it didn't read as names, and people named twice, are listed. A new player is only added when chosen, never by itself (a misspelling would put someone on the shared list twice). People on tonight's list who aren't playing in the message are named and come off only when ticked. ✅ can mean paid or just "I'm in", so ticking them as paid is asked. **Share list** sends it back with who has paid.
+- **Make balanced teams** (`src/lib/makeTeams.ts`): from the night's list and the club's ratings, strongest with weakest, groups dealt in a zig-zag, partners from the last 3 nights kept apart; "Make different teams" gives another as close. It says who has no rating at the club yet (they count as 1000). Nothing is saved until **Save teams**. Not offered on typed-name nights, finalized nights, once any score is in, or with too many on the list.
 - **Results image** (next to Schedule image, once the final is decided): champions, the knockouts and the group tables.
 - **Ranking extras:** ▲/▼ is what the club's last finalized night did (`useLastNight`: read from the server once per phone and ranking, then remembered, to save reads). A player's page has won/drawn/lost, games won, best partner (2+ matches together) and a rating chart, all from the matches loaded.
 - **Home** lists Tonight (until 5 AM), Coming up and Past nights. A new night starts with the last one's size and match length.
@@ -100,11 +100,12 @@ src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ 
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
                          clubStanding(), clubRanking(), mainClub()
 src/lib/shareLink.ts     shareLink(), shareText(): the share sheet, or copy
-src/lib/night.ts         the night as it's played: currentSlot(), liveSlot(), resolveMatches(), myNight()
-src/lib/pasteList.ts     parseNames(), matchName() (WhatsApp message → players), listText() (back again)
+src/lib/night.ts         the night as it's played: isFinished(), currentSlot(), liveSlot(), resolveMatches(), myNight()
+src/lib/pasteList.ts     parseList() (message → names, who's out or a reserve, skipped lines), matchName(), readList() (both, against the player list), listText() (back again)
 src/lib/makeTeams.ts     makeTeams() (balanced teams), pairKey()
 src/lib/playerStats.ts   playerStats(), ratingLine(), nightChanges()
 src/lib/myClubs.ts       the clubs remembered on this device, so the app opens for an organizer with no signal
+src/lib/quickSignInCheck.ts   caps Firebase's sign-in check at 3s while the app opens (it waits 30s on a signal that carries nothing)
 src/lib/me.ts, useNow.ts, useTitle.ts, staleChunk.ts   who you are on this phone; the clock; the page title; one reload after a release
 src/lib/trail.ts         back navigation decisions: parentOf(), recordTrail(), backPlan(), upPlan()
 src/lib/money.ts         Finances: weekdayOf, splitFor (weekday rule), splitError, payers, listPayers/paidKeys (Paid from the list), totals, shares (rounding, losses), summarize, defaultFee
@@ -117,7 +118,7 @@ src/data/hooks.ts        live listeners: useSession (memberships, switchClub), m
 src/data/backup.ts       readBackup(): everything the owner may read, as path → document
 src/pages/               Home (sign-in, list), NewTournament, TournamentPage (8/10 teams), CupPage (12 teams), MoneyTab, Finances, Players, Admins,
                          Rankings (/rankings picker, /rankings/c/:clubId), PlayerHistory (/rankings/c/:clubId/p/:playerId; OldPlayerLink for /rankings/p/:playerId)
-src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Slot, useCollapsed),
+src/components/tournament/  shared by both tournament pages: Frame (header, tabs, toast), Header, MatchCard, RoundSection (Rounds: folding, On now),
                          GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
                          MyMatches, Champions, PasteList
@@ -177,7 +178,7 @@ tournaments/{tid}/entries/{playerId}  public read; the night's list: paid (bool)
 - **Placeholder icons:** `public/icons/*` were generated in brand colors and need a real logo later.
 - **Fonts** (Montserrat, Inter) ship with the app in `src/assets/fonts`: no request to Google, and they work offline. Not preloaded on purpose (it slowed the first load).
 - **Loading:** Firebase and React are separate files that rarely change, and organizer screens, the Money tab and the image code load when opened. `index.html` draws the top bar before any code runs. Keep new organizer-only code out of the main file.
-- **Offline organizer:** nothing on the way in may wait for a Firestore *write* (with no signal it never finishes). `loadMemberships` writes only when something changed.
+- **Offline organizer:** "no signal" and "two bars but nothing gets through" are different: test both (`offline.spec.ts`). Nothing on the way in may wait for a Firestore *write* (with no signal it never finishes). `loadMemberships` writes only when something changed.
 - **Link previews:** WhatsApp shows the same card for every page (`public/brand/share.png`, tags in `index.html`); a card per tournament would need a server. Search engines are asked not to list the app (`noindex`), because of players' names.
 
 ## Brand and UI conventions

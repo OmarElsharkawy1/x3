@@ -6,6 +6,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from "firebase/firestore";
+import { quickSignInCheck } from "./lib/quickSignInCheck";
 
 const env = import.meta.env;
 
@@ -24,7 +25,17 @@ const app = initializeApp({
   storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
 });
 
+// Only for someone this phone already knows as an organizer, and not on the way back from Google's sign-in page,
+// where giving up early would lose the sign-in.
+const returning = (() => {
+  try {
+    return Object.keys(localStorage).some((k) => k.startsWith("x3.clubs.")) && !Object.keys(sessionStorage).some((k) => k.startsWith("firebase:pendingRedirect"));
+  } catch { return false; }
+})();
+const ordinaryFetch = returning ? quickSignInCheck(window, 3000) : () => {};
+
 export const auth = getAuth(app);
+void auth.authStateReady().finally(ordinaryFetch);
 
 // Offline cache: scores and schedules stay readable without signal, and
 // edits made offline sync when the connection comes back.

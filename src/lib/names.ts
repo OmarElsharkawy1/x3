@@ -91,7 +91,7 @@ function rank(p: Player, key: string): number {
   return p.nameKey.includes(key) ? 2 : -1;
 }
 
-function editDistance(a: string, b: string): number {
+export function editDistance(a: string, b: string): number {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
     const cur = [i];

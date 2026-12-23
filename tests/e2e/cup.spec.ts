@@ -15,7 +15,9 @@ test("the 12-team cup: first to 6, the third of each group goes out, the quarter
   await boxes(0).nth(1).fill("2");
   await boxes(0).nth(1).blur();
   await expect(page.getByText("One team needs 6 games (6–0 to 6–5).")).toBeVisible();
-  expect((await read("tournaments/c1/matches/A-r0-0")).score1).toBeNull();
+  // The 5 on its own is a half-entered score, saved; the 2 that would make 5–2 a result never is.
+  await expect.poll(async () => (await read("tournaments/c1/matches/A-r0-0")).score1).toBe(5);
+  expect((await read("tournaments/c1/matches/A-r0-0")).score2).toBeNull();
 
   // The first team of every match wins 6–2.
   for (const r of [0, 1, 2]) for (let i = 0; i < 8; i += 2) {

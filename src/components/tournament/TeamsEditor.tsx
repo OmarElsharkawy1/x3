@@ -51,7 +51,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
   const seat5Players = teams.some((x) => x.slot === 5 && (x.playerIds?.length ?? 0) > 0);
   const losesPlayers = (k: TeamsPerGroup) => k === 4 && seat5Players;
 
-  const [made, setMade] = useState<(MadeTeams & { left: number; checked: boolean }) | null>(null);
+  const [made, setMade] = useState<(MadeTeams & { left: number; checked: boolean; unrated: string[]; of: number }) | null>(null);
   const [making, setMaking] = useState(false);
   const places = neededPlayers(t);
   const tooMany = lists.night.length - places;
@@ -62,7 +62,7 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
     const recent = await recentPartners(t);
     const rated = lists.night.map((p) => ({ id: p.id, rating: clubStanding(p, t.clubId)?.rating ?? START_RATING }));
     const r = makeTeams(rated, groups, n, recent ?? new Set());
-    setMade({ ...r, left: places - rated.length, checked: recent !== null });
+    setMade({ ...r, left: places - rated.length, checked: recent !== null, unrated: lists.night.filter((p) => !clubStanding(p, t.clubId)).map((p) => p.id), of: rated.length });
     setSeats((prev) => ({ ...prev, ...r.seats }));
     setHints({});
     setEditing(true);
@@ -114,7 +114,11 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
               ? `${lists.night.length} players on the list and ${places} places. Take ${tooMany} off the list first.`
               : made && editing
                 ? <>
-                    Balanced by {club}'s rankings: every team averages {Math.round(made.low)} to {Math.round(made.high)}.{" "}
+                    {made.unrated.length === made.of
+                      ? `Nobody on the list has a rating at ${club} yet, so these teams are random.`
+                      : `Balanced by ${club}'s rankings: every team averages ${Math.round(made.low)} to ${Math.round(made.high)}.${!made.unrated.length ? ""
+                        : made.unrated.length === 1 ? ` ${nameOf(made.unrated[0])} has no rating here yet, so counts as ${START_RATING}.`
+                        : ` ${made.unrated.length} players have no rating here yet, so count as ${START_RATING}.`}`}{" "}
                     {!made.checked ? "Couldn't check who were partners recently: that needs a connection." : made.repeats.length
                       ? `${made.repeats.map(([a, b]) => `${nameOf(a)} and ${nameOf(b)}`).join("; ")} were partners recently.`
                       : `Nobody has a partner from the last ${RECENT_NIGHTS} nights.`}{" "}

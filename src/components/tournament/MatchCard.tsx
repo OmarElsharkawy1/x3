@@ -3,7 +3,7 @@ import { saveScore, saveTiebreak, type NightRef } from "../../data/api";
 import { hasResult } from "../../lib/standings";
 import { labelFor } from "../../lib/teamPlayers";
 import type { Match } from "../../lib/types";
-import { MyTeam, teamName, type Labels } from "./shared";
+import { MyTeam, teamName, Unsent, type Labels } from "./shared";
 
 /**
  * One match: two teams (full names on two lines), games per side, and for admins score boxes.
@@ -19,6 +19,7 @@ export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdm
   const [draft, setDraft] = useState<Partial<Record<1 | 2, string>>>({});
   const [err, setErr] = useState<string | null>(null);
   const myTeam = useContext(MyTeam);
+  const unsent = useContext(Unsent).has(m.id);
   const mine = Boolean(myTeam && (t1 === myTeam || t2 === myTeam));
   const ko = m.stage !== "group";
   const ready = Boolean(t1 && t2);
@@ -77,7 +78,7 @@ export default function MatchCard({ t, m, label, chip, t1, t2, ph, labels, isAdm
   };
   return (
     <div className={`match${done ? " done" : ""}${mine ? " mine" : ""}`}>
-      <div className="mtop"><span className={`chip ${chip}`}>{label}</span><span className="status">{mine && <b className="you">You</b>}{status}</span></div>
+      <div className="mtop"><span className={`chip ${chip}`}>{label}</span><span className="status">{mine && <b className="you">You</b>}{unsent ? <b className="unsent">Not sent yet</b> : status}</span></div>
       {side(1, t1, w1, ph?.[0])}
       {side(2, t2, w2, ph?.[1])}
       {err && isAdmin && <div className="err-text" role="alert">{err}</div>}

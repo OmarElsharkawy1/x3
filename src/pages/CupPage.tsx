@@ -6,7 +6,7 @@ import { liveSlot } from "../lib/night";
 import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 import Frame from "../components/tournament/Frame";
 import MatchCard from "../components/tournament/MatchCard";
-import { finishedSections, Slot, useCollapsed } from "../components/tournament/RoundSection";
+import { Rounds, type Section } from "../components/tournament/RoundSection";
 import Champions from "../components/tournament/Champions";
 import MyMatches from "../components/tournament/MyMatches";
 import { useNow } from "../lib/useNow";
@@ -24,10 +24,10 @@ type Props = { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; i
  * The 12-team cup: groups A–D of 3, each on its own court, first to 6 games; the top 2 of each
  * group play the quarter-finals, then semi-finals and final. Built from the shared tournament parts.
  */
-export default function CupPage({ players, entries, canMoney, signedIn, ...p }: Props & { players: Map<string, Player>; entries: Entry[]; canMoney: boolean; signedIn: boolean }) {
+export default function CupPage({ players, entries, unsent, canMoney, signedIn, ...p }: Props & { players: Map<string, Player>; entries: Entry[]; unsent: Set<string>; canMoney: boolean; signedIn: boolean }) {
   const b = useMemo(() => cupBracket(p.teams, p.matches), [p.teams, p.matches]);
   return (
-    <Frame {...p} canMoney={canMoney} signedIn={signedIn} subtitle="12 teams · 4 groups of 3" endTime={cupEndTime(p.t)}>
+    <Frame {...p} unsent={unsent} canMoney={canMoney} signedIn={signedIn} subtitle="12 teams · 4 groups of 3" endTime={cupEndTime(p.t)}>
       {(tab, flash) => <>
         {tab === "matches" && <Matches {...p} players={players} b={b} />}
         {tab === "standings" && <Standings {...p} b={b} />}
@@ -58,35 +58,32 @@ function Matches({ t, teams, matches, labels, players, isAdmin, uid, b }: Props 
   );
   const time = (slot: number) => slotTime(t.startTime, t.matchMinutes, slot);
   const inRound = (r: number) => matches.filter((m) => m.stage === "group" && m.round === r).sort((x, y) => x.court - y.court);
-  const [isClosed, toggle] = useCollapsed(t.id, finishedSections(live, [
-    ...ROUNDS[3].map((_, r) => ({ id: `r${r}`, slot: r, ms: inRound(r) })),
-    { id: "qf", slot: 3, ms: kos(...CUP_QF.map((q) => q.id)) }, { id: "sf", slot: 4, ms: kos("SF1", "SF2") },
-  ]));
-  const section = (id: string, slot: number, label: string, ms: Match[], body: ReactNode, rest?: ReactNode) => (
-    <Slot id={id} time={time(slot)} label={label} ms={ms} live={live === slot} closed={isClosed(id)} onToggle={() => toggle(id)} rest={rest}>{body}</Slot>
-  );
+  const section = (id: string, slot: number, label: string, ms: Match[], body: ReactNode, rest?: ReactNode): Section =>
+    ({ id, slot, time: time(slot), label, ms, body, rest });
+  const sections: Section[] = [
+    ...ROUNDS[3].map((rd, r) => {
+      const ms = inRound(r);
+      const rest = (
+        <span className="rest">Resting: {CUP_GROUPS.map((g, i) => (
+          <Fragment key={g}>{i > 0 && " · "}<b style={{ color: GROUP_COLOR[g] }}>{teamName(labels, `${g}${(rd.rest ?? 0) + 1}`)}</b></Fragment>
+        ))}</span>
+      );
+      return section(`r${r}`, r, `Round ${r + 1}`, ms, ms.map((m) => card(m, `Group ${m.group} · Court ${m.court}`, m.group!, m.team1, m.team2)), rest);
+    }),
+    section("qf", 3, "Quarter-finals", kos(...CUP_QF.map((q) => q.id)),
+      CUP_QF.map((q, i) => card(by(q.id), `${q.id} · ${qfSides(q)} · Court ${q.court}`, "ko", b.qf[i][0], b.qf[i][1], "Waiting for groups"))),
+    section("sf", 4, "Semi-finals", kos("SF1", "SF2"), <>
+      {card(by("SF1"), `SF1 · Winners QF1 v QF2 · Court ${t.knockoutCourts.sf1}`, "ko", b.sf1[0], b.sf1[1], "Waiting for quarter-finals")}
+      {card(by("SF2"), `SF2 · Winners QF3 v QF4 · Court ${t.knockoutCourts.sf2}`, "ko", b.sf2[0], b.sf2[1], "Waiting for quarter-finals")}
+    </>),
+    section("f", 5, "Final", kos("F"),
+      card(by("F"), `Final · Court ${t.knockoutCourts.final}`, "ko", b.final[0], b.final[1], "Waiting for semis")),
+  ];
   return (
     <div className="stack" style={{ gap: 22 }}>
       <Champions champion={b.champion} sides={b.final} final={by("F")} labels={labels} />
       <MyMatches t={t} teams={teams} matches={matches} labels={labels} players={players} />
-      {ROUNDS[3].map((rd, r) => {
-        const ms = inRound(r);
-        const rest = (
-          <span className="rest">Resting: {CUP_GROUPS.map((g, i) => (
-            <Fragment key={g}>{i > 0 && " · "}<b style={{ color: GROUP_COLOR[g] }}>{teamName(labels, `${g}${(rd.rest ?? 0) + 1}`)}</b></Fragment>
-          ))}</span>
-        );
-        return <Fragment key={r}>{section(`r${r}`, r, `Round ${r + 1}`, ms,
-          ms.map((m) => card(m, `Group ${m.group} · Court ${m.court}`, m.group!, m.team1, m.team2)), rest)}</Fragment>;
-      })}
-      {section("qf", 3, "Quarter-finals", kos(...CUP_QF.map((q) => q.id)),
-        CUP_QF.map((q, i) => card(by(q.id), `${q.id} · ${qfSides(q)} · Court ${q.court}`, "ko", b.qf[i][0], b.qf[i][1], "Waiting for groups")))}
-      {section("sf", 4, "Semi-finals", kos("SF1", "SF2"), <>
-        {card(by("SF1"), `SF1 · Winners QF1 v QF2 · Court ${t.knockoutCourts.sf1}`, "ko", b.sf1[0], b.sf1[1], "Waiting for quarter-finals")}
-        {card(by("SF2"), `SF2 · Winners QF3 v QF4 · Court ${t.knockoutCourts.sf2}`, "ko", b.sf2[0], b.sf2[1], "Waiting for quarter-finals")}
-      </>)}
-      {section("f", 5, "Final", kos("F"),
-        card(by("F"), `Final · Court ${t.knockoutCourts.final}`, "ko", b.final[0], b.final[1], "Waiting for semis"))}
+      <Rounds tid={t.id} live={live} sections={sections} />
     </div>
   );
 }
