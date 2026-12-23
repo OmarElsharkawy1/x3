@@ -1,4 +1,4 @@
-import { expect, fitsWidth, seedNight, sealed, signIn, test } from "./fixtures";
+import { drop, expect, fitsWidth, seedNight, sealed, signIn, test } from "./fixtures";
 
 const ROUND1 = { "A-r0-0": [5, 2], "A-r0-1": [4, 3], "B-r0-0": [6, 1], "B-r0-1": [2, 5] } as Record<string, [number, number]>;
 /** Freeze the page's clock at a Cairo time (UTC+2 in winter); timers keep running. */
@@ -78,7 +78,7 @@ test("a score the database refuses is reported, and the old one comes back", asy
   await page.goto("/t/n1");
   await page.getByRole("button", { name: /Round 1/ }).click();
   await expect(page.locator("#A-r0-0-1")).toHaveValue("5");
-  await fetch(`http://127.0.0.1:8080/v1/projects/demo-x3-padel/databases/(default)/documents/clubs/x3/admins/${omar}`, { method: "DELETE", headers: { Authorization: "Bearer owner" } });
+  await drop(`clubs/x3/admins/${omar}`);
   await page.locator("#A-r0-0-1").fill("6");
   await expect(page.getByText("That wasn't saved.")).toBeVisible();
   await expect(page.locator("#A-r0-0-1")).toHaveValue("5");

@@ -2,7 +2,7 @@ import { expect, test as base, type BrowserContext, type Page } from "@playwrigh
 
 // Seeds the emulators through REST ("Bearer owner" bypasses the rules), then drives the app like a person would.
 const FS = "http://127.0.0.1:8080";
-const DOCS = "projects/demo-x3-padel/databases/(default)/documents";
+const DOCS = "projects/demo-x3-e2e/databases/(default)/documents";
 const AUTH = "http://127.0.0.1:9099";
 const HEAD = { Authorization: "Bearer owner", "Content-Type": "application/json" };
 
@@ -42,6 +42,9 @@ export async function list(path: string): Promise<{ id: string; [k: string]: any
   }));
 }
 
+/** Deletes one document behind the app's back. */
+export const drop = (path: string) => fetch(`${FS}/v1/${DOCS}/${path}`, { method: "DELETE", headers: HEAD });
+
 export const OMAR = { email: "omar@example.com", name: "Omar Adel" };
 export const keyOf = (n: string) => n.toLowerCase().replace(/[^a-z0-9]/g, "");
 const FIRST = ["Adam", "Basel", "Dina", "Emad", "Farah", "Galal", "Hoda", "Islam", "Jana", "Karim"];
@@ -53,7 +56,7 @@ export const PLAYERS = LAST.flatMap((l) => FIRST.map((f) => `${f} ${l}`)).map((n
 export async function seedClub() {
   await Promise.all([
     fetch(`${FS}/emulator/v1/${DOCS}`, { method: "DELETE" }),
-    fetch(`${AUTH}/emulator/v1/projects/demo-x3-padel/accounts`, { method: "DELETE" }),
+    fetch(`${AUTH}/emulator/v1/projects/demo-x3-e2e/accounts`, { method: "DELETE" }),
   ]);
   const idToken = JSON.stringify({ sub: OMAR.email, email: OMAR.email, email_verified: true, name: OMAR.name });
   const j = await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=fake`, {

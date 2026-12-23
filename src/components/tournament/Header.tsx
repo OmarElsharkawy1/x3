@@ -1,14 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
 import { nightDate, slotTime } from "../../lib/schedule";
-import { hasResult } from "../../lib/standings";
+import { hasResult, koWinner } from "../../lib/standings";
 import { shareLink } from "../../lib/shareLink";
 import type { Match, Team, Tournament } from "../../lib/types";
 import type { Labels } from "./shared";
 import MinutesInput from "../MinutesInput";
 
-/** Title, progress, Share link, Schedule image and (admins) Edit details with Delete. */
+/** Title, progress, Share link, Schedule image, Results image (once there's a champion) and (admins) Edit details with Delete. */
 export default function Header({ t, teams, matches, labels, isAdmin, flash, subtitle, endTime }: {
   t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; flash: (m: string) => void;
   /** The format, e.g. "8 teams · 2 groups of 4". */
@@ -16,22 +16,25 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
   endTime: string;
 }) {
   const [editing, setEditing] = useState(false);
-  const [busyImg, setBusyImg] = useState(false);
+  const [busyImg, setBusyImg] = useState<null | "schedule" | "results">(null);
+  // The drawing code loads just after the page, so the share sheet opens within the tap (iPhones refuse it later).
+  useEffect(() => { const id = setTimeout(() => void import("../../lib/exportImage").catch(() => {}), 1500); return () => clearTimeout(id); }, []);
   const played = matches.filter(hasResult).length;
   const total = matches.length || 1;
+  const finished = koWinner(matches.find((m) => m.id === "F"), "1", "2") !== null; // the final is decided: there are results to share
   const dateStr = nightDate(t.date);
 
   const share = () => shareLink(`${location.origin}/t/${t.id}`, t.name, `${t.name} – live scores`, flash);
 
-  const exportImg = async () => {
-    setBusyImg(true);
+  const exportImg = async (kind: "schedule" | "results") => {
+    setBusyImg(kind);
     try {
-      const { renderScheduleImage, shareOrDownload } = await import("../../lib/exportImage");
-      const blob = await renderScheduleImage(t, teams, matches, labels);
-      const r = await shareOrDownload(blob, `${t.name.replace(/[^\w-]+/g, "-")}-schedule.png`);
+      const { renderResultsImage, renderScheduleImage, shareOrDownload } = await import("../../lib/exportImage");
+      const blob = await (kind === "results" ? renderResultsImage : renderScheduleImage)(t, teams, matches, labels);
+      const r = await shareOrDownload(blob, `${t.name.replace(/[^\w-]+/g, "-")}-${kind}.png`);
       if (r === "downloaded") flash("Image saved");
     } catch (e) { console.error(e); flash("Couldn't make the image. Try again."); }
-    finally { setBusyImg(false); }
+    finally { setBusyImg(null); }
   };
 
   return (
@@ -50,7 +53,8 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, subt
       </div>
       <div className="row">
         <button className="btn" onClick={share}>Share link</button>
-        <button className="btn" onClick={exportImg} disabled={busyImg}>{busyImg ? "Making image…" : "Schedule image"}</button>
+        {finished && <button className="btn" onClick={() => void exportImg("results")} disabled={busyImg !== null}>{busyImg === "results" ? "Making image…" : "Results image"}</button>}
+        <button className="btn" onClick={() => void exportImg("schedule")} disabled={busyImg !== null}>{busyImg === "schedule" ? "Making image…" : "Schedule image"}</button>
         {isAdmin && <button className="btn ghost" onClick={() => setEditing((v) => !v)}>{editing ? "Close details" : "Edit details"}</button>}
       </div>
       {editing && isAdmin && <DetailsForm t={t} onDone={() => { setEditing(false); flash("Details saved"); }} />}

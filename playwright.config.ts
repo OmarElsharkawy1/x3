@@ -25,7 +25,8 @@ export default defineConfig({
   webServer: {
     command: "npx vite --port 5199 --strictPort --host 127.0.0.1",
     url: "http://127.0.0.1:5199",
-    env: { VITE_USE_EMULATORS: "true" },
+    // Its own project in the emulators, so these can run beside the rules tests and a dev server.
+    env: { VITE_USE_EMULATORS: "true", VITE_FIREBASE_PROJECT_ID: "demo-x3-e2e", VITE_FIREBASE_API_KEY: "demo-key" },
     reuseExistingServer: !process.env.CI,
   },
 });
