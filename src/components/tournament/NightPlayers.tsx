@@ -5,6 +5,7 @@ import { isTypedNight, neededPlayers, nightRows, type NightRow } from "../../lib
 import type { Entry, Team, Tournament } from "../../lib/types";
 import { listText } from "../../lib/pasteList";
 import { shareText } from "../../lib/shareLink";
+import { dropFromDraft } from "../../lib/teamDraft";
 import Icon from "../Icon";
 import PlayerPicker from "../PlayerPicker";
 import PasteList from "./PasteList";
@@ -36,6 +37,7 @@ export default function NightPlayers({ t, teams, entries, isAdmin, uid, flash }:
   };
   const remove = (r: NightRow) => {
     setAsking(null);
+    dropFromDraft(t.id, r.id);
     removeEntry(t, r.id, teams).catch(fail(`remove ${r.name}`));
   };
 

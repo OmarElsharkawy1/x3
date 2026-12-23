@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { addEntry, addPlayerToNight, NameTakenError, removeEntry, setEntryPaid } from "../../data/api";
 import type { NightRow } from "../../lib/nightPlayers";
 import { readList, type PastedList, type PastedRow } from "../../lib/pasteList";
+import { dropFromDraft } from "../../lib/teamDraft";
 import { ServerTimeoutError } from "../../lib/timeout";
 import type { Player, Team, Tournament } from "../../lib/types";
 import Icon from "../Icon";
@@ -102,6 +103,7 @@ export default function PasteList({ t, uid, all, night, teams, need, online, fla
     // One write per team, so two people leaving the same team don't put each other back.
     let left: Team[] = teams;
     leaving.forEach((n) => {
+      dropFromDraft(t.id, n.id);
       removeEntry(t, n.id, left).catch(failed(`take ${n.name} off`));
       left = left.map((x) => (x.playerIds?.includes(n.id) ? { ...x, playerIds: x.playerIds.filter((p) => p !== n.id) } : x));
     });

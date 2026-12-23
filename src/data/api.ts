@@ -422,7 +422,7 @@ export async function updateTournament(t: string | NightRef, patch: Partial<Pick
 }
 
 /** A list record reads its player: a batch reads at most 20 documents, so a long list is added in parts first. */
-const ENTRY_BATCH = 8;
+export const ENTRY_BATCH = 8;
 
 /**
  * Sets the players of the seats given. Scores stay; an old typed name stays too (players win).

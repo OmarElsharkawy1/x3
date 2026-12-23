@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
-import { addEntry, addPlayer, clearScores, resetTeams, saveTeamPlayers, setFormat } from "../../data/api";
+import { useMemo, useRef, useState, type SetStateAction } from "react";
+import { addEntry, addPlayer, clearScores, ENTRY_BATCH, resetTeams, saveTeamPlayers, setFormat } from "../../data/api";
 import { recentPartners, RECENT_NIGHTS, useAllPlayers, useClubNames, useOnline } from "../../data/hooks";
-import { makeTeams, type MadeTeams } from "../../lib/makeTeams";
+import { makeTeams } from "../../lib/makeTeams";
 import { neededPlayers } from "../../lib/nightPlayers";
 import { clubStanding, START_RATING } from "../../lib/rating";
+import { getDraft, isUnsaved, putDraft, seatsKey, useTeamDraft } from "../../lib/teamDraft";
 import { fromTeams, toPlayerIds, type SeatPlayers } from "../../lib/teamPlayers";
 import { isTypedNight } from "../../lib/nightPlayers";
 import type { Entry, GroupId, Match, Team, TeamsPerGroup, Tournament } from "../../lib/types";
@@ -15,14 +16,23 @@ import TeamPlayersFields from "../TeamPlayersFields";
  * 8/10-team nights the size switch. `groups` and `n` say which seats this format has.
  * The boxes offer the night's list first; anyone else picked goes on the list (not paid).
  * An old typed-name night has no list, so its boxes search the whole shared list.
+ * What's being edited is a draft (teamDraft.ts): it's still here after another tab or a reload, and Save stays in view.
  */
 export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid, flash, allowFormatSwitch }: {
   t: Tournament; teams: Team[]; matches: Match[]; entries: Entry[]; groups: GroupId[]; n: TeamsPerGroup; uid: string;
   flash: (m: string) => void; allowFormatSwitch: boolean;
 }) {
-  const [editing, setEditing] = useState(false);
-  const [seats, setSeats] = useState<SeatPlayers>({});
-  const [hints, setHints] = useState<Record<string, string>>({});
+  const draft = useTeamDraft(t.id);
+  const editing = draft !== null;
+  const { seats, hints, made } = draft ?? { seats: {}, hints: {}, made: null };
+  const base = seatsKey(fromTeams(teams), n);
+  const unsaved = isUnsaved(draft, n);
+  const [saving, setSaving] = useState(false);
+  /** Applied to the latest draft: adding a new player can finish after other picks. */
+  const setSeats = (next: SetStateAction<SeatPlayers>) => {
+    const d = getDraft(t.id);
+    if (d) putDraft(t.id, { ...d, seats: typeof next === "function" ? next(d.seats) : next });
+  };
   const clubPlayers = useAllPlayers();
   const online = useOnline();
   const typed = isTypedNight(teams, n, entries);
@@ -37,20 +47,33 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
     };
   }, [clubPlayers, entries]);
   const card = useRef<HTMLDivElement>(null);
-  /** The boxes are taller than the phone: when they close, go back to the top of the card, not wherever the page shrinks to. */
+  /** The boxes are taller than the phone: opening them starts at the top of the card, and closing goes back there. */
+  const toTop = () => requestAnimationFrame(() => card.current?.scrollIntoView({ block: "start" }));
   const closeEdit = () => {
-    setEditing(false);
-    requestAnimationFrame(() => card.current?.scrollIntoView({ block: "start" }));
+    putDraft(t.id, null);
+    setConfirm(null);
+    toTop();
   };
   const save = async () => {
     const ids = toPlayerIds(seats, n);
     // Everyone on a team is on the night's list: add anyone picked who isn't (Ruling 3).
     const missing = [...new Set(Object.values(ids).flat())].filter((id) => !lists.on.has(id));
-    await saveTeamPlayers(t, ids, missing.length ? { clubId: t.clubId, uid, ids: missing } : undefined);
-    closeEdit();
-    flash("Teams saved");
+    const kept = getDraft(t.id);
+    setSaving(true);
+    try {
+      const sent = saveTeamPlayers(t, ids, missing.length ? { clubId: t.clubId, uid, ids: missing } : undefined);
+      // One write is on the phone at once and sends itself later, so with no signal there's nothing to wait for.
+      // A long list of new people goes in several, which have to be waited for.
+      const waiting = missing.length <= ENTRY_BATCH && new Promise<"waiting">((ok) => setTimeout(() => ok("waiting"), online ? 4000 : 0));
+      const result = await (waiting ? Promise.race([sent, waiting]) : sent);
+      // Refused after all, with the boxes closed: open them again as they were, unless they're being edited anew.
+      if (result === "waiting") sent.catch((e) => { failed(e); if (!getDraft(t.id)) putDraft(t.id, kept); });
+      closeEdit();
+      flash(result === "waiting" ? "Saved on this phone. It's sent when you're back online." : "Teams saved");
+    } catch (e) { failed(e); } finally { setSaving(false); }
   };
-  const [confirm, setConfirm] = useState<null | "format" | "reset">(null);
+  const failed = (e: unknown) => { console.error(e); flash("Couldn't save the teams. Try again."); };
+  const [confirm, setConfirm] = useState<null | "format" | "reset" | "discard">(null);
   const [wantN, setWantN] = useState<TeamsPerGroup>(n);
   const anyScores = matches.some((m) => m.score1 != null || m.score2 != null);
   // A finalized night counts for the ratings: no reset or size switch until it's taken back out.
@@ -58,7 +81,6 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
   const seat5Players = teams.some((x) => x.slot === 5 && (x.playerIds?.length ?? 0) > 0);
   const losesPlayers = (k: TeamsPerGroup) => k === 4 && seat5Players;
 
-  const [made, setMade] = useState<(MadeTeams & { left: number; checked: boolean; unrated: string[]; of: number }) | null>(null);
   const [making, setMaking] = useState(false);
   const places = neededPlayers(t);
   const tooMany = lists.night.length - places;
@@ -69,24 +91,28 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
     const recent = await recentPartners(t);
     const rated = lists.night.map((p) => ({ id: p.id, rating: clubStanding(p, t.clubId)?.rating ?? START_RATING }));
     const r = makeTeams(rated, groups, n, recent ?? new Set());
-    setMade({ ...r, left: places - rated.length, checked: recent !== null, unrated: lists.night.filter((p) => !clubStanding(p, t.clubId)).map((p) => p.id), of: rated.length });
-    setSeats((prev) => ({ ...prev, ...r.seats }));
-    setHints({});
-    setEditing(true);
+    const d = getDraft(t.id);
+    putDraft(t.id, {
+      seats: { ...d?.seats, ...r.seats }, hints: {}, base: d?.base ?? base,
+      made: { ...r, left: places - rated.length, checked: recent !== null, unrated: lists.night.filter((p) => !clubStanding(p, t.clubId)).map((p) => p.id), of: rated.length },
+    });
     setMaking(false);
   };
   const club = useClubNames()?.find((c) => c.id === t.clubId)?.name ?? "the club";
   const nameOf = (id: string) => clubPlayers?.find((p) => p.id === id)?.name ?? "";
 
   const openEdit = () => {
-    setMade(null);
-    setSeats(fromTeams(teams));
-    setHints(Object.fromEntries(teams.filter((x) => x.name && !x.playerIds?.length).map((x) => [x.id, x.name])));
-    setEditing(true);
+    putDraft(t.id, {
+      seats: fromTeams(teams), made: null, base,
+      hints: Object.fromEntries(teams.filter((x) => x.name && !x.playerIds?.length).map((x) => [x.id, x.name])),
+    });
+    toTop();
   };
   const switchFormat = async (k: TeamsPerGroup) => {
     await setFormat(t, k);
-    if (k === 4) setSeats((prev) => ({ ...prev, A5: [null, null], B5: [null, null] }));
+    const d = getDraft(t.id);
+    // The saved teams changed with the size, by our own hand: compare with those from here on.
+    if (d) putDraft(t.id, { ...d, base: seatsKey(fromTeams(teams), k), ...(k === 4 && { seats: { ...d.seats, A5: [null, null], B5: [null, null] } }) });
     setConfirm(null);
     flash(`Switched to ${k * 2} teams`);
   };
@@ -149,18 +175,25 @@ export default function TeamsEditor({ t, teams, matches, entries, groups, n, uid
             players={typed ? clubPlayers ?? [] : lists.night}
             {...(typed ? {} : { others: lists.others, notPaid: lists.notPaid, onPickOther: (id: string) => addEntry(t, id, uid) })}
             onAdd={(name) => addPlayer(t.clubId, uid, name)} />
-          <div className="row">
-            <button className="btn primary" onClick={() => { save().catch((e) => { console.error(e); flash("Couldn't save the teams. Try again."); }); }}>Save teams</button>
-            <button className="btn ghost" onClick={closeEdit}>Cancel</button>
-            {!locked && confirm !== "reset" && <button className="btn ghost danger" style={{ marginLeft: "auto" }} onClick={() => setConfirm("reset")}>Reset teams</button>}
-          </div>
+          {!locked && confirm !== "reset" && <div className="row"><button className="btn ghost danger" onClick={() => setConfirm("reset")}>Reset teams</button></div>}
           {!locked && confirm === "reset" && (
             <div className="confirm"><span>Remove all players and scores?</span>
-              <button className="btn danger" onClick={async () => { await resetTeams(t); setConfirm(null); setSeats({}); setHints({}); flash("Teams reset"); }}>Yes, reset</button>
+              <button className="btn danger" onClick={async () => { await resetTeams(t); setConfirm(null); putDraft(t.id, { seats: {}, hints: {}, made: null, base: seatsKey({}, n) }); flash("Teams reset"); }}>Yes, reset</button>
               <button className="btn" onClick={() => setConfirm(null)}>Keep</button>
             </div>
           )}
           <p className="muted small">Changing a team's players keeps its scores.{locked && " The night is finalized, so the rankings will ask to be recalculated."}</p>
+          <div className="savebar">
+            {confirm === "discard" ? <>
+              <span key="ask" className="ask">Throw these changes away?</span>
+              <button key="throw" className="btn danger" onClick={closeEdit}>Throw away</button>
+              <button key="keep" className="btn" onClick={() => setConfirm(null)}>Keep editing</button>
+            </> : <>
+              <span role="status">{draft.base !== base && !saving ? "Someone else changed the teams while you were editing. Saving replaces theirs." : unsaved ? "Not saved yet" : ""}</span>
+              <button className="btn" onClick={() => (unsaved ? setConfirm("discard") : closeEdit())}>Cancel</button>
+              <button className="btn primary" disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save teams"}</button>
+            </>}
+          </div>
         </>
       )}
     </div>

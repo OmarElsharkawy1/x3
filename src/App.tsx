@@ -70,7 +70,9 @@ export default function App() {
             Firebase isn't connected yet. Copy <code>.env.example</code> to <code>.env.local</code> and fill in your project's web config (see README).
           </div>
         )}
-        {!online && <div className="banner" role="status"><Icon name="alert" /><span>You're offline. Scores you enter are saved on this phone and sent when you're back online.</span></div>}
+        {!online && <div className="banner" role="status"><Icon name="alert" /><span>{session.membership
+          ? "You're offline. Scores you enter are saved on this phone and sent when you're back online."
+          : "You're offline. What you see here may be out of date."}</span></div>}
         <InstallHint />
       </aside>
       <main className="page">

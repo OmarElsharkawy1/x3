@@ -9,14 +9,15 @@ import type { Entry, Match, Player, Team, Tournament } from "../lib/types";
 import Frame from "../components/tournament/Frame";
 import MatchCard from "../components/tournament/MatchCard";
 import { Rounds, type Section } from "../components/tournament/RoundSection";
-import Champions from "../components/tournament/Champions";
+import Champions, { ChampionsNote } from "../components/tournament/Champions";
 import MyMatches from "../components/tournament/MyMatches";
 import { useNow } from "../lib/useNow";
 import GroupTable from "../components/tournament/GroupTable";
 import TeamSchedule from "../components/tournament/TeamSchedule";
+import TeamShort from "../components/tournament/TeamShort";
 import TeamsEditor, { ClearScores } from "../components/tournament/TeamsEditor";
 import NightPlayers from "../components/tournament/NightPlayers";
-import { teamName, type Labels } from "../components/tournament/shared";
+import type { Labels } from "../components/tournament/shared";
 
 const MoneyTab = lazy(() => import("./MoneyTab"));
 
@@ -29,15 +30,15 @@ type Props = { t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; i
 export default function CupPage({ players, entries, unsent, canMoney, signedIn, ...p }: Props & { players: Map<string, Player>; entries: Entry[]; unsent: Set<string>; canMoney: boolean; signedIn: boolean }) {
   const b = useMemo(() => cupBracket(p.teams, p.matches), [p.teams, p.matches]);
   return (
-    <Frame {...p} unsent={unsent} canMoney={canMoney} signedIn={signedIn} endTime={cupEndTime(p.t)}>
+    <Frame {...p} entries={entries} unsent={unsent} canMoney={canMoney} signedIn={signedIn} endTime={cupEndTime(p.t)}>
       {(tab, flash) => <>
-        {tab === "matches" && <Matches {...p} players={players} b={b} />}
+        {tab === "matches" && <Matches {...p} players={players} b={b} flash={flash} />}
         {tab === "standings" && <Standings {...p} b={b} />}
         {tab === "teams" && (
           <div className="stack wide">
             <NightPlayers t={p.t} teams={p.teams} entries={entries} isAdmin={p.isAdmin} uid={p.uid} flash={flash} />
             {p.isAdmin && <TeamsEditor t={p.t} teams={p.teams} matches={p.matches} entries={entries} groups={CUP_GROUPS} n={3} uid={p.uid} flash={flash} allowFormatSwitch={false} />}
-            <TeamSchedule t={p.t} groups={CUP_GROUPS} n={3} matches={p.matches} labels={p.labels} />
+            <TeamSchedule t={p.t} teams={p.teams} groups={CUP_GROUPS} n={3} matches={p.matches} labels={p.labels} />
             {p.isAdmin && <ClearScores t={p.t} matches={p.matches} flash={flash} />}
           </div>
         )}
@@ -47,7 +48,7 @@ export default function CupPage({ players, entries, unsent, canMoney, signedIn, 
   );
 }
 
-function Matches({ t, teams, matches, labels, players, isAdmin, uid, b }: Props & { players: Map<string, Player>; b: CupBracket }) {
+function Matches({ t, teams, matches, labels, players, isAdmin, uid, b, flash }: Props & { players: Map<string, Player>; b: CupBracket; flash: (m: string) => void }) {
   const live = liveSlot(t, matches, useNow());
   const by = (id: string) => matches.find((m) => m.id === id);
   const kos = (...ids: string[]) => ids.map(by).filter((m): m is Match => Boolean(m));
@@ -64,7 +65,7 @@ function Matches({ t, teams, matches, labels, players, isAdmin, uid, b }: Props 
       const ms = inRound(r);
       const rest = (
         <span className="rest">Resting: {CUP_GROUPS.map((g, i) => (
-          <Fragment key={g}>{i > 0 && " · "}<b>{teamName(labels, `${g}${(rd.rest ?? 0) + 1}`)}</b></Fragment>
+          <Fragment key={g}>{i > 0 && " · "}<b><TeamShort labels={labels} id={`${g}${(rd.rest ?? 0) + 1}`} /></b></Fragment>
         ))}</span>
       );
       return section(`r${r}`, r, `Round ${r + 1}`, ms, ms.map((m) => card(m, m.court, `Group ${m.group}`, m.group!, m.team1, m.team2)), rest);
@@ -75,14 +76,16 @@ function Matches({ t, teams, matches, labels, players, isAdmin, uid, b }: Props 
       {card(by("SF1"), t.knockoutCourts.sf1, "SF1", "ko", b.sf1[0], b.sf1[1], "Waiting for quarter-finals")}
       {card(by("SF2"), t.knockoutCourts.sf2, "SF2", "ko", b.sf2[0], b.sf2[1], "Waiting for quarter-finals")}
     </>),
-    section("f", 5, "Final", kos("F"),
-      card(by("F"), t.knockoutCourts.final, "Final", "ko", b.final[0], b.final[1], "Waiting for semis")),
+    section("f", 5, "Final", kos("F"), <>
+      {card(by("F"), t.knockoutCourts.final, "Final", "ko", b.final[0], b.final[1], "Waiting for semis")}
+      {isAdmin && <ChampionsNote t={t} teams={teams} matches={matches} labels={labels} champion={b.champion} flash={flash} />}
+    </>),
   ];
   return (
     <div className="stack wide">
       <Champions champion={b.champion} sides={b.final} final={by("F")} labels={labels} />
       <MyMatches t={t} teams={teams} matches={matches} labels={labels} players={players} />
-      <Rounds tid={t.id} live={live} sections={sections} />
+      <Rounds tid={t.id} live={live} decided={b.champion !== null} sections={sections} />
     </div>
   );
 }

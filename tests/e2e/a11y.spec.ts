@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, fitsWidth, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
+import { expect, fitsWidth, PLAYERS, put, read, seedNight, signIn, test } from "./fixtures";
 
 const ALL: Record<string, [number, number]> = {};
 for (const g of ["A", "B"]) for (const r of [0, 1, 2]) for (const k of [0, 1]) ALL[`${g}-r${r}-${k}`] = [5, 2];
@@ -14,6 +14,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.addInitScript((t) => { localStorage.setItem("x3.theme", t); localStorage.setItem("x3.me", "p1"); }, theme);
     await put({ "clubNames/sh": { name: "SH-Padel" }, "players/p1": { name: PLAYERS[0].name, nameKey: "adamnabil", clubId: "x3", uid: null, createdBy: "s", ratedMatches: 3, ratings: { x3: { rating: 1010, ratedMatches: 3 } } } });
     await seedNight("n1", { date: "2026-12-24", teams: true, paid: ["p1"], scores: { ...ALL, SF1: [5, 3], SF2: [6, 2], F: [4, 6] } });
+    await put({
+      "tournaments/n1": { ...(await read("tournaments/n1")), finalizedAt: 1 }, // p1's card shows their rating
+      "players/p1/ratingEvents/n1_A-r0-0": { tid: "n1", clubId: "x3", matchId: "A-r0-0", date: "2026-12-24", key: "2026-12-24|21:00|n1|A-r0-0", before: 1000, after: 1010, delta: 10, nBefore: 0, gamesFor: 5, gamesAgainst: 2, share: .7, expected: .5, k: 48, teammateId: "p2", opponentIds: ["p7", "p8"] },
+    });
     await seedNight("n2", { date: "2026-12-25", teams: true, scores: { ...ALL, SF1: [5, 5], SF2: [6, 2] } }); // a tiebreak to pick
     await page.goto("/");
     const problems: string[] = [];
@@ -40,6 +44,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.goto(path);
       await page.locator(ready).first().waitFor();
       await page.waitForTimeout(250);
+      if (name === "matches") await page.getByRole("link", { name: /Your rating .* from this night/ }).waitFor();
       await check(name);
     }
     // Panels that open on a tap: a night's details and its questions, a player's form, the pasted list with every kind of row.
@@ -54,6 +59,18 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Edit teams" }).click();
     await page.getByRole("button", { name: "Reset teams" }).click();
     await check("team editor");
+    await page.locator(".picked .x").first().click();
+    await page.getByText("Not saved yet").waitFor();
+    await check("unsaved teams");
+    await page.getByRole("tab", { name: "Matches" }).click();
+    await page.getByRole("button", { name: "Go to teams" }).waitFor();
+    await page.locator("#A-r0-0-1").fill("34");
+    await page.getByRole("button", { name: "Keep 34" }).waitFor();
+    await check("unsaved teams, another tab, and an unlikely score");
+    await page.getByRole("button", { name: "Go to teams" }).click();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await check("throw the teams away?");
+    await page.getByRole("button", { name: "Throw away" }).click();
     await page.goto("/players");
     await page.getByRole("button", { name: "Add player" }).click();
     await page.getByLabel("Full name").fill("Adam");
@@ -63,6 +80,10 @@ for (const theme of ["light", "dark"] as const) {
     await page.locator(".acct button").first().click();
     await check("account menu");
     await seedNight("n3", { date: "2026-12-26", onList: 3 });
+    await page.goto("/t/n3");
+    await page.getByRole("heading", { name: "Teams aren't made yet" }).waitFor();
+    await check("no teams yet");
+    await page.goto("about:blank");
     await page.goto("/t/n3#teams");
     await page.getByRole("button", { name: "Paste a list" }).click();
     await check("paste");
@@ -76,6 +97,12 @@ for (const theme of ["light", "dark"] as const) {
     await page.goto("/t/n2");
     await page.getByRole("button", { name: "3 rounds finished" }).waitFor();
     await check("night on");
+    // The final's last score, typed here: the champions, twice.
+    await page.locator(".tb.ask button").first().click();
+    await page.locator("#F-1").fill("6");
+    await page.locator("#F-2").fill("4");
+    await page.getByRole("button", { name: "Share results image" }).waitFor();
+    await check("champions just decided");
     expect(problems.join("\n")).toBe("");
   });
 }

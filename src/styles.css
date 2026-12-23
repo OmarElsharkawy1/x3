@@ -45,7 +45,7 @@
   --gl: max(16px, env(safe-area-inset-left, 0px));
   --gr: max(16px, env(safe-area-inset-right, 0px));
   --bar: calc(env(safe-area-inset-top, 0px) + 60px); /* the top bar's height */
-  /* A padel court, seen at an angle: the walls, the net, the service lines. */
+  /* A padel court, seen at an angle: the walls, the net, the service lines. Only on the welcome screen. */
   --court: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='460' height='460' viewBox='0 0 460 460'%3E%3Cg transform='translate(10 250) rotate(-27)' fill='none' stroke='%23fff' stroke-opacity='.075' stroke-width='2'%3E%3Cpath d='M0 0h460v230H0zM70 0v230M390 0v230M70 115h320'/%3E%3Cpath d='M230-10v250' stroke='%23D4AF5A' stroke-opacity='.24'/%3E%3C/g%3E%3C/svg%3E");
   color-scheme: light;
 }
@@ -141,11 +141,7 @@ p { text-wrap: pretty; max-width: 65ch; }
 .hero {
   margin: 0 calc(-1 * var(--gr)) 0 calc(-1 * var(--gl)); padding: 8px var(--gr) 20px var(--gl);
   display: grid; gap: 12px;
-  background-image: var(--court);
-  background-repeat: no-repeat; background-position: right -170px top -60px;
 }
-/* On a wide screen the band goes on past the drawing, so the drawing fades out before its edge. */
-@media (min-width: 720px) { .hero:not(.landing) { background-image: linear-gradient(90deg, transparent 70%, var(--band) 97%), var(--court); background-position: 0 0, right 0 top -80px; } }
 .hero-top { display: flex; justify-content: space-between; align-items: end; gap: 16px; }
 .hero-text { min-width: 0; display: grid; gap: 4px; }
 .hero h1 { font-size: 28px; font-weight: 800; line-height: 1.12; letter-spacing: -.01em; overflow-wrap: anywhere; }
@@ -165,8 +161,9 @@ p { text-wrap: pretty; max-width: 65ch; }
 }
 .home-acts { display: flex; }
 .home-acts .act { flex: 1 1 auto; padding: 4px 10px; }
-@media (max-width: 479px) { .home-acts .act, .acts.four .act { flex-direction: column; gap: 4px; min-height: 56px; font-size: 12px; } }
-@media (max-width: 359px) { .act { flex-direction: column; gap: 4px; min-height: 56px; font-size: 12px; } }
+/* Too narrow for icon and words side by side: the icon on top, in line with its neighbours', words on one or two lines. */
+@media (max-width: 479px) { .home-acts .act, .n3 .act, .n4 .act { flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 56px; padding-top: 8px; } .home-acts .act, .n3 .act, .n4 .act { font-size: 12px; } }
+@media (max-width: 359px) { .act { flex-direction: column; justify-content: flex-start; gap: 4px; min-height: 56px; padding-top: 8px; font-size: 12px; } }
 .act .icon { color: var(--gold); }
 .act.primary { background: var(--gold); color: var(--gold-ink); }
 .act.primary .icon { color: inherit; }
@@ -178,6 +175,7 @@ p { text-wrap: pretty; max-width: 65ch; }
 .notices .banner { max-width: 760px; margin: 0 auto; background: var(--band-tile); border-color: transparent; color: var(--on-band); }
 .notices .banner + .banner { margin-top: 8px; }
 .notices .icon { color: var(--gold); }
+.notices .tip { flex-wrap: nowrap; padding: 4px 4px 4px 16px; font-size: 14px; }
 .hero .btn, .notices .btn { background: var(--band-tile); border-color: transparent; color: var(--on-band); box-shadow: none; }
 .hero .btn.primary, .notices .btn.primary { background: var(--gold); color: var(--gold-ink); }
 
@@ -193,6 +191,7 @@ p { text-wrap: pretty; max-width: 65ch; }
 .tabs button::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--gold); transform: scaleX(0); }
 .tabs button[aria-selected="true"] { color: var(--on-band); }
 .tabs button[aria-selected="true"]::after { transform: none; }
+@media (max-width: 319px) { .tabs { overflow-x: auto; } .brand .padel { display: none; } } /* a phone zoomed in to 150% */
 .tabpanel { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
 
 /* Progress: how much of it is done */
@@ -318,6 +317,21 @@ input[type="checkbox"]:disabled { opacity: .5; }
 }
 .toast .icon { color: var(--gold); }
 
+/* Something isn't saved: what, and the button for it, at the bottom of the screen for as long as that's true. */
+.savebar {
+  position: sticky; bottom: 0; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  margin: 0 calc(-1 * var(--gr)) calc(-48px - env(safe-area-inset-bottom, 0px)) calc(-1 * var(--gl));
+  padding: 12px var(--gr) calc(env(safe-area-inset-bottom, 0px) + 12px) var(--gl);
+  background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 20px rgba(11, 20, 38, .1); font-size: 14px; font-weight: 600; line-height: 1.35;
+}
+.savebar > span { flex: 1 1 110px; }
+.savebar > span:empty { flex: 0 0 0; }
+@media (max-width: 359px) { .card > .savebar > span:not(:empty) { flex-basis: 100%; } }
+.savebar > .ask { flex-basis: 100%; }
+.savebar .btn.danger { background: var(--danger); border-color: var(--danger); color: var(--chip-ink); }
+.card > .savebar { margin: 0 -16px -16px; padding-left: 16px; padding-right: 16px; border-radius: 0 0 var(--radius) var(--radius); }
+.page:has(.savebar) .toast { bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); }
+
 .center { min-height: 60vh; display: grid; place-items: center; text-align: center; }
 .welcome { max-width: 420px; display: grid; gap: 16px; justify-items: center; }
 .empty { display: grid; gap: 12px; justify-items: center; text-align: center; padding: 32px 16px; }
@@ -338,7 +352,7 @@ input[type="checkbox"]:disabled { opacity: .5; }
 
 /* ---------- Sign in ---------- */
 
-.landing { min-height: calc(100vh - var(--bar)); min-height: calc(100svh - var(--bar)); align-content: center; gap: 24px; margin-bottom: calc(-48px - env(safe-area-inset-bottom, 0px)); padding-bottom: 20vh; background-position: left 40% bottom -250px; background-size: 760px auto; }
+.landing { min-height: calc(100vh - var(--bar)); min-height: calc(100svh - var(--bar)); align-content: center; gap: 24px; margin-bottom: calc(-48px - env(safe-area-inset-bottom, 0px)); padding-bottom: 20vh; background-image: var(--court); background-repeat: no-repeat; background-position: left 40% bottom -250px; background-size: 760px auto; } /* the one screen with room for the drawing: behind titles and buttons it read as scratches */
 .landing h1 { font-size: 36px; max-width: 9.5em; }
 .landing .hero-meta { font-size: 16px; max-width: 34ch; }
 .landing-acts { display: grid; gap: 12px; max-width: 360px; }
@@ -441,6 +455,9 @@ input[type=number].score:disabled { border-color: var(--line); background: trans
 .champ b { display: block; font: 800 24px/1.2 var(--display); text-wrap: balance; }
 .champ-final { display: block; margin-top: 4px; font-size: 14px; text-wrap: balance; }
 .trophy { width: 56px; height: 56px; border-radius: 50%; background: var(--navy); display: grid; place-items: center; color: var(--gold); flex: none; }
+.champ-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; border: 1px solid var(--gold); border-radius: 14px; background: var(--qual); font-size: 14px; }
+.champ-note > .icon { color: var(--gold-text); }
+.champ-note > span { flex: 1 1 180px; }
 .confetti i { position: absolute; top: -12px; width: 7px; height: 12px; border-radius: 2px; background: var(--navy); opacity: 0; }
 .confetti i:nth-child(3n) { background: #fff; } .confetti i:nth-child(3n + 1) { background: #2F6FB5; }
 
@@ -455,9 +472,9 @@ input[type=number].score:disabled { border-color: var(--line); background: trans
 .me-list { list-style: none; margin: 0; padding: 0; display: grid; }
 .me-list li { display: flex; align-items: center; gap: 12px; padding: 8px 0; min-height: 56px; }
 .me-list li + li { border-top: 1px solid var(--line); }
-.me-list li.next { gap: 16px; padding: 12px; border: 0; border-radius: var(--r2); background: var(--navy); color: #fff; }
-:root[data-theme="dark"] .me-list li.next { background: var(--surface-2); }
-.me-list li.next + li { border-top: 0; }
+.me-list li.next { margin: 0 -16px; padding: 8px 16px 8px 12px; border-left: 4px solid var(--gold); background: var(--qual); }
+.me-next { display: flex; align-items: center; gap: 16px; padding: 12px; border-radius: var(--r2); background: var(--navy); color: #fff; }
+:root[data-theme="dark"] .me-next { background: var(--surface-2); }
 .me-court { flex: none; display: grid; justify-items: center; align-content: center; width: 60px; height: 60px; border-radius: 10px; background: var(--gold); color: var(--gold-ink); line-height: 1.1; }
 .me-court small { font-size: 12px; font-weight: 700; }
 .me-court b { font: 800 24px/1.1 var(--display); }
@@ -465,10 +482,20 @@ input[type=number].score:disabled { border-color: var(--line); background: trans
 .me-when b { white-space: nowrap; font: 700 14px/1.35 var(--display); color: var(--fg); font-variant-numeric: tabular-nums; }
 .me-who { flex: 1; min-width: 0; display: grid; line-height: 1.35; overflow-wrap: anywhere; }
 .me-who > .small { color: var(--muted); }
-.next .me-who > .small { color: var(--on-band-2); }
-.next .me-who > .small b { color: var(--gold); font-weight: 700; }
-.next .me-who { font-weight: 600; }
-.next .me-who > .small { font-weight: 400; }
+.me-next .me-who { gap: 2px; }
+.me-next .me-who > .small { color: var(--on-band-2); }
+.me-next .me-who > .small b { color: #fff; font-weight: 600; }
+.me-state { font-size: 14px; font-weight: 700; color: var(--gold); }
+:root[data-theme="dark"] .me-state { color: var(--gold-text); }
+.me-v { font-weight: 600; font-size: 16px; }
+li.next .small b { color: var(--fg); }
+.me-rating { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; margin: 0 -16px; padding: 8px 12px 8px 16px; border-top: 1px solid var(--line); text-decoration: none; color: var(--fg); font-size: 14px; line-height: 1.35; }
+.me-rating b { font: 800 18px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.me-rating .icon { flex: none; color: var(--muted); }
+.me-rating + .me-more { margin-top: -12px; }
+.on-list { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.on-list .icon { color: var(--good); }
+.nb { display: inline-block; max-width: 100%; } /* a name moves to the next line whole */
 .me-res { flex: none; font-size: 14px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
 .me-res.won { color: var(--good); }
 .me-more, .more { min-height: 48px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); background: none; color: var(--fg); font-weight: 600; font-size: 14px; cursor: pointer; }
@@ -488,31 +515,38 @@ td.team, th.team { text-align: left; padding-left: 16px; }
 tbody td { border-top: 1px solid var(--line); }
 /* The same column widths in every group, so the numbers line up from table to table. */
 .standing { table-layout: fixed; }
-.standing th { width: 30px; }
-.standing th.team { width: auto; }
-.standing th.diff { width: 38px; }
-.standing th.pts-h { width: 50px; padding-right: 12px; }
-.standing td { height: 56px; color: var(--muted); }
+.standing th { width: 21px; }
+.standing th, .standing td:not(.team) { padding-left: 0; padding-right: 0; }
+.standing th.team { width: auto; padding-left: 12px; }
+.standing th.diff { width: 34px; }
+.standing th.pts-h { width: 42px; padding-right: 12px; }
+.standing td { height: 48px; color: var(--muted); }
+.standing td.team { padding-left: 12px; }
 .standing td.team { color: var(--fg); font-weight: 500; }
-.standing td.pts { font: 800 18px var(--display); color: var(--fg); padding-right: 12px; }
+.standing td.pts:not(.team) { font: 800 18px var(--display); color: var(--fg); padding-right: 12px; }
 .standing tr.q td.team { font-weight: 600; }
 .standing tr.cut td { border-top: 2px solid var(--gold); } /* below this line they don't go through */
 .standing tr.out td { color: var(--muted); }
 tr.me td { background: var(--qual); }
 tr.me td.team { box-shadow: inset 4px 0 0 var(--gold); font-weight: 700; }
-.teamcell { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 8px; }
+.teamcell { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: center; gap: 6px; }
 .pos { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-size: 12px; font-weight: 700; background: var(--surface-2); color: var(--muted); }
 tr.q .pos { background: var(--gold); color: var(--gold-ink); }
 .out-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--muted); }
 .note { font-size: 14px; color: var(--muted); padding: 12px 16px; border-top: 1px solid var(--line); }
-@media (max-width: 350px) { .standing th { width: 25px; } .standing th.diff { width: 32px; } .standing th.pts-h { width: 40px; padding-right: 8px; } .standing td.pts { padding-right: 8px; } .standing .team { padding-left: 12px; } .teamcell { gap: 6px; } }
+@media (max-width: 350px) { .standing th.diff { width: 30px; } .standing th.pts-h { width: 34px; padding-right: 8px; } .standing td.pts:not(.team) { padding-right: 8px; } .standing th.team, .standing td.team { padding-left: 8px; } }
 
-.sched { min-width: 720px; }
-.sched th { text-align: left; padding: 8px 12px; white-space: nowrap; }
+.sched th { text-align: left; padding: 8px 8px; white-space: nowrap; }
 .sched th .t { display: block; font: 700 14px var(--display); color: var(--fg); }
-.sched td { text-align: left; padding: 10px 12px; vertical-align: top; }
-.sched td:not(.team) { min-width: 136px; } /* a team on two lines, not four */
-.sched td.team { font-weight: 600; white-space: nowrap; }
+.sched td { text-align: left; padding: 10px 8px; vertical-align: top; }
+.sched td:not(.team), .sched th:not(.team) { min-width: 108px; } /* two rounds beside the names on a phone */
+.sched td.team { min-width: 116px; font-weight: 600; }
+.sched .team, .sched tr.grp td { padding-left: 16px; }
+.sched-hint { padding: 0 16px 8px; font-size: 14px; color: var(--muted); }
+@media (min-width: 760px) { .sched-hint { display: none; } } /* they all fit */
+.sched .nb { display: inline; white-space: nowrap; } /* the column takes the longest name */
+.sched .now { background: var(--qual); }
+.sched th.now { color: var(--gold-text); }
 .sched tr.grp td { background: var(--surface-2); font: 700 14px var(--display); }
 .sched tr.grp .dot { margin-right: 4px; }
 .sched .ct { font-size: 12px; font-weight: 600; color: var(--muted); display: block; }

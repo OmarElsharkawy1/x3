@@ -70,6 +70,30 @@ export function liveSlot(t: Tournament, matches: Match[], now: Date): number | n
   return into >= 0 || matches.some(hasResult) ? slot : null;
 }
 
+/** What a slot is called after "after": "Round 3", "the quarter-finals". */
+function slotName(t: Tournament, slot: number): string {
+  const rounds = roundCount(t.teamsPerGroup);
+  if (slot < rounds) return `Round ${slot + 1}`;
+  return `the ${(isCup(t) ? ["quarter-finals", "semi-finals", "final"] : ["semi-finals", "final"])[slot - rounds]}`;
+}
+
+export interface WhenNext {
+  /** Its round is being played. */
+  now: boolean;
+  /** What it comes after, while the night is on. null before the night, and on now. */
+  after: string | null;
+  /** Its planned time has passed and the round before isn't finished: the time would only mislead. */
+  late: boolean;
+}
+
+/** When a player's next match is: on now, or after which round. The scores say what's on, not the clock: nights run late. */
+export function whenNext(t: Tournament, matches: Match[], slot: number, now: Date): WhenNext {
+  const live = liveSlot(t, matches, now);
+  if (live === null) return { now: false, after: null, late: false };
+  if (live >= slot) return { now: true, after: null, late: false };
+  return { now: false, after: slotName(t, slot - 1), late: minutesInto(t, now) >= slot * t.matchMinutes };
+}
+
 export interface MyMatch {
   id: string;
   slot: number;

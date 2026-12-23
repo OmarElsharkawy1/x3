@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
 import { nightDate, slotTime, timeRange } from "../../lib/schedule";
@@ -10,32 +10,20 @@ import type { Labels } from "./shared";
 import MinutesInput from "../MinutesInput";
 import Icon from "../Icon";
 import PageHead from "../PageHead";
+import { useNightImage } from "./useNightImage";
 
-/** Title, progress, and what you can do with the night: Share, Results (once there's a champion), Schedule and (admins) Edit. */
+/** Title, progress, and what you can do with the night: share its link, results (once there's a champion) and schedule, and (admins) edit it. */
 export default function Header({ t, teams, matches, labels, isAdmin, flash, endTime, editing, onEdit }: {
   t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; flash: (m: string) => void;
   endTime: string;
   editing: boolean; onEdit: (open: boolean) => void;
 }) {
-  const [busyImg, setBusyImg] = useState<null | "schedule" | "results">(null);
-  // The drawing code loads just after the page, so the share sheet opens within the tap (iPhones refuse it later).
-  useEffect(() => { const id = setTimeout(() => void import("../../lib/exportImage").catch(() => {}), 1500); return () => clearTimeout(id); }, []);
+  const image = useNightImage(t, teams, matches, labels, flash);
   const played = matches.filter(hasResult).length;
   const total = matches.length || 1;
   const finished = koWinner(matches.find((m) => m.id === "F"), "1", "2") !== null; // the final is decided: there are results to share
 
   const share = () => shareLink(`${location.origin}/t/${t.id}`, t.name, `${t.name} – live scores`, flash);
-
-  const exportImg = async (kind: "schedule" | "results") => {
-    setBusyImg(kind);
-    try {
-      const { renderResultsImage, renderScheduleImage, shareOrDownload } = await import("../../lib/exportImage");
-      const blob = await (kind === "results" ? renderResultsImage : renderScheduleImage)(t, teams, matches, labels);
-      const r = await shareOrDownload(blob, `${t.name.replace(/[^\w-]+/g, "-")}-${kind}.png`);
-      if (r === "downloaded") flash("Image saved");
-    } catch (e) { console.error(e); flash("Couldn't make the image. Try again."); }
-    finally { setBusyImg(null); }
-  };
 
   return (
     <PageHead eyebrow={nightDate(t.date)} title={t.name}>
@@ -46,11 +34,11 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, endT
         <div className="meter"><i style={{ width: `${(played / total) * 100}%` }} /></div>
         <span><b>{played}</b> of {total} played</span>
       </div>
-      <div className={finished && isAdmin ? "acts four" : "acts"}>
-        <button className="act" aria-label="Share link" onClick={share}><Icon name="share" />Share</button>
-        {finished && <button className="act" aria-label="Results image" onClick={() => void exportImg("results")} disabled={busyImg !== null}><Icon name="trophy" />{busyImg === "results" ? "Making…" : "Results"}</button>}
-        <button className="act" aria-label="Schedule image" onClick={() => void exportImg("schedule")} disabled={busyImg !== null}><Icon name="image" />{busyImg === "schedule" ? "Making…" : "Schedule"}</button>
-        {isAdmin && <button className="act" aria-label="Edit details" aria-expanded={editing} onClick={() => onEdit(!editing)}><Icon name="edit" />Edit</button>}
+      <div className={`acts n${2 + Number(finished) + Number(isAdmin)}`}>
+        <button className="act" onClick={share}><Icon name="share" />Share link</button>
+        {finished && <button className="act" onClick={() => void image.share("results")} disabled={image.busy !== null}><Icon name="trophy" />{image.busy === "results" ? "Making…" : "Results image"}</button>}
+        <button className="act" onClick={() => void image.share("schedule")} disabled={image.busy !== null}><Icon name="image" />{image.busy === "schedule" ? "Making…" : "Schedule image"}</button>
+        {isAdmin && <button className="act" aria-expanded={editing} onClick={() => onEdit(!editing)}><Icon name="edit" />Edit details</button>}
       </div>
     </PageHead>
   );

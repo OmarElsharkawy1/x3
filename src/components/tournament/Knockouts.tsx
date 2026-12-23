@@ -1,6 +1,7 @@
 import { hasResult, koWinner } from "../../lib/standings";
 import type { Match } from "../../lib/types";
-import { teamName, type Labels } from "./shared";
+import type { Labels } from "./shared";
+import TeamShort from "./TeamShort";
 
 /** The knockouts under the group tables, in either format: who plays whom, the scores, and who went through. */
 export default function Knockouts({ matches, labels, rows }: { matches: Match[]; labels: Labels; rows: [string, [string | null, string | null]][] }) {
@@ -20,7 +21,7 @@ export default function Knockouts({ matches, labels, rows }: { matches: Match[];
                   const team = sides[k];
                   return (
                     <span key={k} className={`ko-side ${!team ? "tbd" : won === String(k + 1) ? "win" : won ? "lost" : ""}`}>
-                      <span>{team ? teamName(labels, team) : k ? m?.placeholder2 : m?.placeholder1}{won === String(k + 1) && m!.score1 === m!.score2 && " (tiebreak)"}</span>
+                      <span>{team ? <TeamShort labels={labels} id={team} /> : k ? m?.placeholder2 : m?.placeholder1}{won === String(k + 1) && m!.score1 === m!.score2 && " (tiebreak)"}</span>
                       {done && <b>{k ? m!.score2 : m!.score1}</b>}
                     </span>
                   );

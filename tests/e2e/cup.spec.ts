@@ -4,6 +4,7 @@ import { expect, fitsWidth, read, seedCup, signIn, test } from "./fixtures";
 test("the 12-team cup: first to 6, the third of each group goes out, the quarter-finals fill themselves", async ({ page, omar }) => {
   expect(omar).toBeTruthy();
   await page.setViewportSize({ width: 320, height: 700 });
+  await page.emulateMedia({ reducedMotion: "reduce" }); // text measured while a tab fades in reads as pale
   await seedCup("c1", "2026-12-24");
   await signIn(page);
   await page.goto("/t/c1");

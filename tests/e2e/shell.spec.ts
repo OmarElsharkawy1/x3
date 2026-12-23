@@ -1,4 +1,4 @@
-import { expect, seedNight, signIn, test } from "./fixtures";
+import { expect, goOffline, seedNight, signIn, test } from "./fixtures";
 
 test("a screen that fails to load says so, and Home still works", async ({ page, context, omar }) => {
   expect(omar).toBeTruthy();
@@ -17,4 +17,25 @@ test("the top bar shows before any code runs", async ({ browser }) => {
   await page.goto("/");
   await expect(page.locator(".appbar .brand")).toHaveText("X3PADEL");
   await ctx.close();
+});
+
+test("the install tip waits for the second visit, and offline a player is told the scores may be old", async ({ page, context, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-24", teams: true });
+  const tip = page.getByText("Add to Home Screen");
+  await page.goto("/t/n1");
+  await expect(page.locator(".match").first()).toBeVisible();
+  await expect(tip).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".match").first()).toBeVisible();
+  await expect(tip).toHaveCount(0); // the same visit
+  const later = await context.newPage();
+  await later.goto("/t/n1");
+  await expect(later.getByText("Add to Home Screen")).toBeVisible();
+  await later.getByRole("button", { name: "Hide this tip" }).click();
+  await expect(later.getByText("Add to Home Screen")).toHaveCount(0);
+  await goOffline(context);
+  await later.goto("/t/n1");
+  await expect(later.getByText("You're offline. What you see here may be out of date.")).toBeVisible();
+  await expect(later.getByText("Scores you enter")).toHaveCount(0);
 });

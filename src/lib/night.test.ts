@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildCupMatches } from "./cup";
-import { currentSlot, isOn, liveSlot, minutesInto, myNight, resolveMatches } from "./night";
+import { currentSlot, isOn, liveSlot, minutesInto, myNight, resolveMatches, whenNext } from "./night";
 import { buildMatches } from "./schedule";
 import type { Match, Team, Tournament } from "./types";
 
@@ -132,5 +132,24 @@ describe("whether tonight's night is on, from the clock alone (Home doesn't read
     const cup: Tournament = { ...T, format: "cup12", teamsPerGroup: 3, matchMinutes: 35 }; // six slots: ends 00:30
     expect(isOn(cup, cairo("2026-12-25T00:20"))).toBe(true);
     expect(isOn(cup, cairo("2026-12-25T01:30"))).toBe(false);
+  });
+});
+
+describe("when a player's next match is", () => {
+  const when = (scores: Record<string, [number, number]>, slot: number, clock: string, base = buildMatches(T), t = T) => whenNext(t, night(scores, base), slot, cairo(clock));
+  it("is on now when its round is", () => expect(when(round(0), 1, "2026-12-24T21:25")).toEqual({ now: true, after: null, late: false }));
+  it("comes after the round before it, with its time while that's still to come", () => {
+    expect(when(round(0), 2, "2026-12-24T21:25")).toEqual({ now: false, after: "Round 2", late: false });
+  });
+  it("has no time once that has passed and the round before isn't finished", () => {
+    expect(when(round(0), 2, "2026-12-24T21:45")).toEqual({ now: false, after: "Round 2", late: true });
+  });
+  it("is just its time before the night starts", () => expect(when({}, 0, "2026-12-24T18:30")).toEqual({ now: false, after: null, late: false }));
+  it("names the knockouts", () => {
+    const all = { ...round(0), ...round(1), ...round(2) };
+    expect(when(all, 4, "2026-12-24T22:05").after).toBe("the semi-finals");
+    expect(when({ ...round(0), ...round(1) }, 3, "2026-12-24T21:45").after).toBe("Round 3");
+    const cup = { ...T, format: "cup12" as const, teamsPerGroup: 3 as const };
+    expect(whenNext(cup, buildCupMatches(), 4, cairo("2026-12-24T21:05")).after).toBe("the quarter-finals");
   });
 });

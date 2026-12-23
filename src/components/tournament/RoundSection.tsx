@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isFinished } from "../../lib/night";
 import { hasResult } from "../../lib/standings";
 import type { Match } from "../../lib/types";
@@ -33,7 +33,7 @@ function useFolded(finished: string[]): Set<string> {
     });
   });
   useEffect(() => fold.current(), [key]);
-  useEffect(() => {
+  useLayoutEffect(() => { // listening from the first frame someone can touch
     let left = 0;
     const touched = () => { until.current = 0; };
     const seen = () => {
@@ -56,11 +56,12 @@ function useFolded(finished: string[]): Set<string> {
 
 /**
  * The Matches tab's rounds, whatever the format. Each header opens and closes its round, remembered per tournament on
- * this device; while a round is on (`live`), the finished ones before it fold, and two or more become one row.
+ * this device; while a round is on (`live`), the finished ones before it fold, and two or more become one row. Once the
+ * final is `decided` the group rounds fold, so the night opens on its last matches.
  */
-export function Rounds({ tid, live, sections }: { tid: string; live: number | null; sections: Section[] }) {
+export function Rounds({ tid, live, decided, sections }: { tid: string; live: number | null; decided: boolean; sections: Section[] }) {
   const key = `x3.collapsed.${tid}`;
-  const folded = useFolded(live === null ? [] : sections.filter((s) => s.slot < live && s.ms.every(isFinished)).map((s) => s.id));
+  const folded = useFolded(sections.filter((s) => s.ms.every(isFinished) && (live !== null ? s.slot < live : decided && s.ms[0]?.stage === "group")).map((s) => s.id));
   const [chosen, setChosen] = useState<Record<string, boolean>>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(key) ?? "{}");

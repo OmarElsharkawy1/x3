@@ -287,6 +287,20 @@ export function usePlayerEvents(playerId: string, clubId: string, pageSize = 20)
   return { events: mine?.events ?? null, more: mine?.hasMore ? () => setShown((n) => n + pageSize) : null, whole: mine?.whole ?? true };
 }
 
+/** What a finalized night did to one player's rating: the sum of their matches that night. null until it's known. */
+export function useNightChange(t: Pick<Tournament, "id" | "finalizedAt">, playerId: string | null): number | null {
+  const counted = t.finalizedAt != null && playerId !== null;
+  const [state, setState] = useState<{ id: string; sum: number } | null>(null);
+  const id = `${t.id}|${playerId}`;
+  useEffect(() => {
+    if (!counted) return;
+    return listenWhole(null, query(collection(db, "players", playerId!, "ratingEvents"), where("tid", "==", t.id)),
+      (s, whole) => setState(whole && s.size ? { id, sum: s.docs.reduce((n, d) => n + (d.data() as StoredEvent).delta, 0) } : null),
+      (e) => { console.error(e); setState(null); });
+  }, [id, counted, playerId, t.id]);
+  return counted && state?.id === id ? state.sum : null;
+}
+
 /**
  * What the club's last finalized night did to each player's rating (playerId → points), with its date. Read once per
  * device and ranking, then remembered: a night is about 100 records and the free plan counts reads.
