@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeTeams, pairKey, type Rated } from "./makeTeams";
-import type { GroupId } from "./types";
+import type { GroupId, Side } from "./types";
 
 /** Always the same "random" numbers, so a failure can be repeated. */
 const seeded = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
@@ -60,5 +60,35 @@ describe("balanced teams", () => {
     expect(half).toHaveLength(1);
     expect(new Set(Object.values(r.seats).flat().filter(Boolean)).size).toBe(17);
     expect(Object.values(r.seats).filter(([a]) => !a)).toHaveLength(1);
+  });
+});
+
+describe("sides", () => {
+  const seated = (m: ReturnType<typeof makeTeams>) => Object.values(m.seats).filter((s) => s[0] && s[1]) as [string, string][];
+  const eight = (sides: (Side | undefined)[]) => sides.map((side, i) => ({ id: `${side?.[0] ?? "x"}${i}`, rating: 1000, side }));
+
+  it("a right plays with a left", () => {
+    const list = eight(["right", "right", "right", "right", "left", "left", "left", "left"]);
+    for (let k = 1; k <= 30; k++) {
+      const m = makeTeams(list, ["A", "B"], 2, new Set(), seeded(k));
+      expect(m.sameSide).toEqual([]);
+      for (const [a, b] of seated(m)) expect([a[0], b[0]].sort()).toEqual(["l", "r"]);
+    }
+  });
+  it("both sides, or nobody has said, goes with anyone", () => {
+    const list = eight(["right", "right", "right", "right", "both", "both", undefined, undefined]);
+    for (let k = 1; k <= 30; k++) expect(makeTeams(list, ["A", "B"], 2, new Set(), seeded(k)).sameSide).toEqual([]);
+  });
+  it("names the pairs it couldn't avoid", () => {
+    const m = makeTeams(eight(["right", "right", "right", "left"]), ["A", "B"], 1, new Set(), seeded(3));
+    expect(m.sameSide).toHaveLength(1);
+    expect(m.sameSide[0].every((id) => id.startsWith("r"))).toBe(true);
+  });
+  it("last week's partner is worse than sharing a side", () => {
+    // r0 & l2 and r1 & l3 were partners, and so were r0 & l3: only r0 & r1 is new.
+    const list = eight(["right", "right", "left", "left"]);
+    const m = makeTeams(list, ["A", "B"], 1, new Set([pairKey("r0", "l2"), pairKey("r1", "l3"), pairKey("r0", "l3"), pairKey("r1", "l2")]), seeded(5));
+    expect(m.repeats).toEqual([]);
+    expect(m.sameSide).toHaveLength(2);
   });
 });
