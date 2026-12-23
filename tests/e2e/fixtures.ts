@@ -1,8 +1,11 @@
 import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
+import { buildCupMatches, CUP_SEATS } from "../../src/lib/cup";
 
 // Seeds the emulators through REST ("Bearer owner" bypasses the rules), then drives the app like a person would.
 const FS = "http://127.0.0.1:8080";
-const DOCS = "projects/demo-x3-e2e/databases/(default)/documents";
+// Each worker has its own database, so tests can run side by side.
+const PROJECT = `demo-x3-e2e-${process.env.TEST_PARALLEL_INDEX ?? 0}`;
+const DOCS = `projects/${PROJECT}/databases/(default)/documents`;
 const AUTH = "http://127.0.0.1:9099";
 const HEAD = { Authorization: "Bearer owner", "Content-Type": "application/json" };
 
@@ -52,12 +55,10 @@ const LAST = ["Nabil", "Samir", "Tawfik"];
 /** p1…p30: "Adam Nabil", "Basel Nabil", … every short form different. */
 export const PLAYERS = LAST.flatMap((l) => FIRST.map((f) => `${f} ${l}`)).map((name, i) => ({ id: `p${i + 1}`, name }));
 
-/** Empty emulators, then club "X3" (Finances on) owned by Omar, with the 30 players. */
+/** An empty database, then club "X3" (Finances on) owned by Omar, with the 30 players. */
 export async function seedClub() {
-  await Promise.all([
-    fetch(`${FS}/emulator/v1/${DOCS}`, { method: "DELETE" }),
-    fetch(`${AUTH}/emulator/v1/projects/demo-x3-e2e/accounts`, { method: "DELETE" }),
-  ]);
+  await fetch(`${FS}/emulator/v1/${DOCS}`, { method: "DELETE" });
+  // Accounts are shared by the workers and stay: signing in again gives the same uid.
   const idToken = JSON.stringify({ sub: OMAR.email, email: OMAR.email, email_verified: true, name: OMAR.name });
   const j = await (await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=fake`, {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -113,8 +114,23 @@ export async function seedNight(id: string, o: {
   await put(docs);
 }
 
-/** Nothing leaves the machine: no fonts, no Google scripts. */
+/** A 12-team cup, A1 = p1 & p2 … D3 = p23 & p24, no scores: written by the app's own schedule code. */
+export async function seedCup(id: string, date: string) {
+  const docs: Record<string, Data> = {
+    [`tournaments/${id}`]: { clubId: "x3", name: "Test Cup", date, startTime: "19:00", matchMinutes: 35, courts: 4, teamsPerGroup: 3, format: "cup12",
+      status: "active", knockoutCourts: { sf1: 2, sf2: 3, final: 2 }, createdBy: "seed" },
+  };
+  CUP_SEATS.forEach((seat, i) => {
+    docs[`tournaments/${id}/teams/${seat}`] = { group: seat[0], slot: Number(seat[1]), name: "", playerIds: [`p${i * 2 + 1}`, `p${i * 2 + 2}`] };
+  });
+  for (const { id: mid, ...m } of buildCupMatches()) docs[`tournaments/${id}/matches/${mid}`] = { ...m, score1: null, score2: null, tiebreakWinner: null };
+  for (let i = 1; i <= 24; i++) docs[`tournaments/${id}/entries/p${i}`] = { paid: false, clubId: "x3", tid: id, addedBy: "seed" };
+  await put(docs);
+}
+
+/** Uses this worker's database, and nothing leaves the machine: no Google scripts. Every browser context needs it. */
 export async function sealed(ctx: BrowserContext) {
+  await ctx.addInitScript((p) => { try { localStorage.setItem("x3.testProject", p); } catch { /* about:blank */ } }, PROJECT);
   await ctx.route((u) => u.hostname !== "127.0.0.1" && u.hostname !== "localhost", (r) => r.abort());
 }
 export async function signIn(page: Page, who = OMAR) {

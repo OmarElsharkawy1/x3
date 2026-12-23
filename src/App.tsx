@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef } from "react";
-import { Link, Route, Routes, useLocation } from "react-router-dom";
+import { Route, Routes, useLocation } from "react-router-dom";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { useOnline, useSession } from "./data/hooks";
 import { SessionContext } from "./session";
@@ -12,9 +12,10 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import InstallHint from "./components/InstallHint";
 import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
 import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
-import { BackButton, UpLink, useTrail } from "./nav";
+import { BackButton, SideLink, UpLink, useTrail } from "./nav";
 
 // Organizer screens load when opened, so players following a link don't download them. (Installed, all of it is offline.)
+const SIDE = ["/players", "/admins"];
 const NewTournament = lazy(() => import("./pages/NewTournament"));
 const Admins = lazy(() => import("./pages/Admins"));
 const Players = lazy(() => import("./pages/Players"));
@@ -25,7 +26,6 @@ export default function App() {
   const online = useOnline();
   useTrail();
   const { pathname } = useLocation();
-  const sideways = pathname === "/players" || pathname === "/admins"; // Players ↔ Admins swap the screen
   const registration = useRef<ServiceWorkerRegistration | undefined>(undefined);
   const { needRefresh: [needRefresh], updateServiceWorker } = useRegisterSW({
     onRegisteredSW(_url, r) { registration.current = r; },
@@ -53,8 +53,8 @@ export default function App() {
         {session.user && (
           <>
             {session.membership && <>
-              <Link to="/players" replace={sideways} className="iconbtn small" style={{ textDecoration: "none" }}>Players</Link>
-              <Link to="/admins" replace={sideways} className="iconbtn small" style={{ textDecoration: "none" }}>Admins</Link>
+              <SideLink to="/players" among={SIDE} className="iconbtn small" style={{ textDecoration: "none" }}>Players</SideLink>
+              <SideLink to="/admins" among={SIDE} className="iconbtn small" style={{ textDecoration: "none" }}>Admins</SideLink>
             </>}
             <AccountMenu user={session.user} membership={session.membership} memberships={session.memberships}
               onSwitchClub={session.switchClub} needRefresh={needRefresh}
