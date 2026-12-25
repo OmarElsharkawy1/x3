@@ -24,6 +24,7 @@ for (const theme of ["light", "dark"] as const) {
     expect(omar).toBeTruthy();
     await page.setViewportSize({ width: 320, height: 700 });
     await page.emulateMedia({ reducedMotion: "reduce" }); // a panel measured while it fades in reads as pale text
+    await page.clock.setFixedTime(new Date("2026-12-23T12:00:00+02:00")); // before its nights: once one is on, finished rounds fold
     await page.addInitScript((t) => { localStorage.setItem("x3.theme", t); localStorage.setItem("x3.me", "p1"); }, theme);
     await put({ "clubNames/sh": { name: "SH-Padel" }, "players/p1": { name: PLAYERS[0].name, nameKey: "adamnabil", clubId: "x3", uid: null, createdBy: "s", ratedMatches: 3, ratings: { x3: { rating: 1010, ratedMatches: 3 } } } });
     await seedNight("n1", { date: "2026-12-24", teams: true, paid: ["p1"], scores: { ...ALL, SF1: [5, 3], SF2: [6, 2], F: [4, 6] } });
