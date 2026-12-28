@@ -4,7 +4,7 @@ import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import { membershipFor, useAllPlayers, useGenders, useOnline, useWaitingAccounts } from "../data/hooks";
 import { addPlayer, deletePlayer, disconnectAccount, NameTakenError, PlayerOnTeamError, renamePlayer } from "../data/api";
-import { checkName, checkNickname, nameKey, pickerOptions, shortName, tidyName } from "../lib/names";
+import { checkName, checkNickname, nameKey, pickerOptions, searchPlayers, shortName, tidyName } from "../lib/names";
 import { clubStanding } from "../lib/rating";
 import { ServerTimeoutError } from "../lib/timeout";
 import { GENDER_NAMES, SIDE_NAMES } from "../lib/signup";
@@ -14,6 +14,7 @@ import { GenderChoice, SideChoice } from "../components/Choice";
 import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import PageHead from "../components/PageHead";
+import PlayerSearch from "../components/PlayerSearch";
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
@@ -105,7 +106,8 @@ export default function Players() {
   };
 
   const addOpen = formOpen || players?.length === 0;
-  const shown = nameKey(q) ? pickerOptions(list, q, Infinity).matches : list;
+  const shown = searchPlayers(list, q);
+  const searching = q.trim() !== "";
 
   return (
     <>
@@ -133,7 +135,9 @@ export default function Players() {
         </div>
       </form>}
 
-      {players && Boolean(waiting?.length) && (
+      {(players === null || list.length > 0) && <PlayerSearch value={q} onChange={setQ} found={shown.length} none="No player by that name." />}
+
+      {players && !searching && Boolean(waiting?.length) && (
         <section className="card registration" aria-label="New accounts">
           <h2>{waiting!.length} {waiting!.length === 1 ? "account" : "accounts"} waiting</h2>
           <p className="muted small">They signed up to play. Check that they're who they say, once: their matches and ranking go with the name. It doesn't make them an organizer.</p>
@@ -142,16 +146,10 @@ export default function Players() {
       )}
       {said && <div className="banner ok" role="status"><Icon name="check" />{said}</div>}
 
-      <div className="card stack">
-        {players !== null && <h2>{list.length} {list.length === 1 ? "player" : "players"}</h2>}
-        <div className="searchbox"><Icon name="search" />
-          <input id="searchPlayers" type="text" aria-label="Search players" placeholder="Search players" value={q}
-            autoComplete="off" autoCorrect="off" spellCheck={false} onChange={(e) => setQ(e.target.value)} />
-        </div>
+      {!(searching && !shown.length) && <div className="card stack">
+        {players !== null && <h2>{searching && `${shown.length} of `}{list.length} {list.length === 1 ? "player" : "players"}</h2>}
         {players === null && <Loading what="players" rows={8} bare />}
-        {players !== null && shown.length === 0 && (
-          <div className="muted small">{list.length ? "No player matches that search." : "No players yet. Add the first one above."}</div>
-        )}
+        {players !== null && list.length === 0 && <div className="muted small">No players yet. Add the first one above.</div>}
         <div className="list rows">
           {shown.map((p) => (
             <div key={p.id} className="prow">
@@ -218,7 +216,7 @@ export default function Players() {
             </div>
           ))}
         </div>
-      </div>
+      </div>}
     </>
   );
 }

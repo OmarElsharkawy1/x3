@@ -1,4 +1,4 @@
-import { expect, fitsWidth, goOffline, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
+import { askDoc, expect, fitsWidth, goOffline, patch, PLAYERS, put, seedNight, signIn, test } from "./fixtures";
 
 /** p1 and p2 won twice together on the 12th; on the 19th p1 lost with p3. Newest last. */
 async function seedRatings() {
@@ -154,4 +154,55 @@ test("with no signal a player's page says it only has this phone's matches", asy
   await page.goto("/rankings/c/x3/p/p1");
   await expect(page.locator(".stats")).toBeVisible();
   await expect(page.getByText("These are the matches saved on this phone. Connect to see them all.")).toBeVisible();
+});
+
+test("searching the ranking keeps everyone's real place", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedRatings();
+  await page.goto("/rankings/c/x3");
+  const rows = page.locator(".rank-list li");
+  await expect(rows).toHaveCount(3);
+  const place = await rows.filter({ hasText: "Dina Nabil" }).locator(".rank-pos").innerText();
+  const search = page.getByLabel("Search players");
+  await search.fill("dina");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("Dina Nabil");
+  await expect(rows.first().locator(".rank-pos")).toHaveText(place); // 3rd stays 3rd
+  expect(place).toBe("3");
+  // On the shared list, but never rated here.
+  await search.fill("hoda");
+  await expect(rows).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("Nobody by that name is ranked at X3 yet.");
+  await search.fill("دينا");
+  await expect(page.getByRole("status")).toHaveText("Names are in English letters.");
+  await page.getByRole("button", { name: "Clear the search" }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(search).toBeFocused();
+  await search.fill("adam");
+  await rows.first().getByRole("link").click();
+  await expect(page.getByRole("heading", { name: "Adam Nabil" })).toBeVisible();
+});
+
+test("searching the Players page: at the top, above the accounts waiting, and by nickname too", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await put({ "accounts/u1": askDoc({ email: "a@example.com", displayName: "Aya", name: "Aya Fathy" }) });
+  await patch("players/p7", { nickname: "Dodo" });
+  await signIn(page);
+  await page.goto("/players");
+  const waiting = page.getByRole("region", { name: "New accounts" });
+  await waiting.waitFor();
+  const search = page.getByLabel("Search players");
+  expect((await search.boundingBox())!.y).toBeLessThan((await waiting.boundingBox())!.y);
+  await search.fill("nabil");
+  await expect(page.locator(".prow")).toHaveCount(10);
+  await expect(page.getByRole("heading", { name: "10 of 30 players" })).toBeVisible();
+  await expect(waiting).toHaveCount(0); // the results come first
+  await search.fill("dodo");
+  await expect(page.locator(".prow")).toHaveCount(1);
+  await expect(page.locator(".prow")).toContainText("Hoda Nabil");
+  await search.fill("zzz");
+  await expect(page.getByRole("status")).toHaveText("No player by that name.");
+  await page.getByRole("button", { name: "Clear the search" }).click();
+  await expect(page.locator(".prow")).toHaveCount(30);
+  await expect(waiting).toBeVisible();
 });

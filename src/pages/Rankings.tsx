@@ -7,11 +7,13 @@ import { recalculate } from "../data/api";
 import { useAllPlayers, useClubNames, useLastNight, useOnline, useRatingsState } from "../data/hooks";
 import { NEW_BADGE_UNDER, START_RATING, clubRanking } from "../lib/rating";
 import { useMe } from "../lib/me";
+import { searchPlayers } from "../lib/names";
 import { shareLink } from "../lib/shareLink";
 import { nightDate } from "../lib/schedule";
 import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import PageHead from "../components/PageHead";
+import PlayerSearch from "../components/PlayerSearch";
 import { RecalcBanner } from "../components/tournament/RatingsBar";
 
 /** "▲ 12": points on the last night. */
@@ -53,6 +55,12 @@ export function ClubRankings() {
   const [toast, setToast] = useState<string | null>(null);
   const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 2500); };
   const ranked = useMemo(() => clubRanking(players ?? [], clubId), [players, clubId]);
+  // Filtered, never re-ordered or re-numbered: 12th stays 12th.
+  const [q, setQ] = useState("");
+  const shown = useMemo(() => {
+    const found = new Set(searchPlayers(ranked.map((r) => r.p), q));
+    return ranked.filter((r) => found.has(r.p));
+  }, [ranked, q]);
   const clubName = clubs?.find((c) => c.id === clubId)?.name;
   useTitle(clubName && `${clubName} rankings`);
   const lastNight = useLastNight(clubId, players);
@@ -94,10 +102,11 @@ export function ClubRankings() {
       {players && ranked.length === 0 && (
         <div className="card empty"><Icon name="ranking" size={28} /><p className="muted">No rated matches at {club.name} yet. The ranking appears once an organizer finalizes a night.</p></div>
       )}
-      {ranked.length > 0 && (
+      {ranked.length > 0 && <PlayerSearch value={q} onChange={setQ} found={shown.length} none={`Nobody by that name is ranked at ${club.name} yet.`} />}
+      {shown.length > 0 && (
         <div className="card rank-card">
           <ol className="rank-list">
-            {ranked.map(({ p, s, place }) => (
+            {shown.map(({ p, s, place }) => (
               <li key={p.id} className={p.id === me ? "me" : undefined}>
                 <Link className="rank-row" to={`/rankings/c/${club.id}/p/${p.id}`}>
                   <span className={`rank-pos p${place}`}>{place}</span>
@@ -115,7 +124,7 @@ export function ClubRankings() {
           </ol>
         </div>
       )}
-      {ranked.length > 0 && (
+      {shown.length > 0 && (
         <div>
           {lastNight && <p className="muted small">▲ and ▼ show the points won and lost on the last night, {nightDate(lastNight.date)}.</p>}
           <details className="how">

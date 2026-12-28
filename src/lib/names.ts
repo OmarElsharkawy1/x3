@@ -111,7 +111,7 @@ export function isSimilar(p: Player, key: string, typedWords: string[]): boolean
     && words[0] === typedWords[0] && words[words.length - 1] === typedWords[typedWords.length - 1];
 }
 
-/** `limit` caps the matches: 6 in the picker, Infinity on the Players page search. */
+/** `limit` caps the matches: 6 in the picker, Infinity in a search of the whole list. */
 export function pickerOptions(players: Player[], typed: string, limit = MAX_MATCHES): PickerOptions {
   const key = nameKey(typed);
   if (!key) return { matches: [], similar: [], add: null };
@@ -133,6 +133,15 @@ export function pickerOptions(players: Player[], typed: string, limit = MAX_MATC
     .slice(0, MAX_SIMILAR);
 
   return { matches, similar, add: { name: tidyName(typed), error: checkName(typed) } };
+}
+
+/** The search box over a whole list (Players, a club's ranking): by any part of the name, best first, then by nickname. Everyone, as given, until something is typed. */
+export function searchPlayers(players: Player[], typed: string): Player[] {
+  if (!typed.trim()) return players;
+  const key = nameKey(typed);
+  if (!key) return []; // Arabic, say: names here are in English letters
+  const byName = pickerOptions(players, typed, Infinity).matches;
+  return [...byName, ...players.filter((p) => p.nickname && nameKey(p.nickname).startsWith(key) && !byName.includes(p))];
 }
 
 const MAX_OTHERS = 4;

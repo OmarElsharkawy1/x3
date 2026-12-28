@@ -52,6 +52,12 @@ for (const theme of ["light", "dark"] as const) {
       if (name === "matches") await page.getByRole("link", { name: /Your rating .* from this night/ }).waitFor();
       await check(name);
     }
+    await page.goto("/rankings/c/x3");
+    await page.getByLabel("Search players").fill("adam");
+    await check("searching the ranking");
+    await page.getByLabel("Search players").fill("nobody");
+    await page.getByText("Nobody by that name is ranked").waitFor();
+    await check("searching the ranking, nobody found");
     // Panels that open on a tap: a night's details and its questions, a player's form, the pasted list with every kind of row.
     await page.goto("about:blank");
     await page.goto("/t/n2");

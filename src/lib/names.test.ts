@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkName, checkNickname, displayShort, enterPick, nameKey, nicknameFormatError, nightPickerOptions, pickerOptions, shortName, tidyName } from "./names";
+import { checkName, checkNickname, displayShort, enterPick, nameKey, nicknameFormatError, nightPickerOptions, pickerOptions, searchPlayers, shortName, tidyName } from "./names";
 import type { Player } from "./types";
 
 const P = (name: string, id = nameKey(name)): Player =>
@@ -132,5 +132,29 @@ describe("nicknames", () => {
   it("displayShort", () => {
     expect(displayShort(P("Ahmed Awad"))).toBe("Ahmed A.");
     expect(displayShort({ ...P("Ahmed Awad"), nickname: "Awad" })).toBe("Awad");
+  });
+});
+
+describe("searchPlayers", () => {
+  const P = (name: string, nickname?: string) => ({ id: name, name, nameKey: nameKey(name), nickname }) as unknown as Player;
+  const all = [P("Tarek Omar"), P("Omar Elsharkawy", "Sharko"), P("Ahmed Awad", "Awad"), P("Ahmed Ameer")];
+  const found = (typed: string) => searchPlayers(all, typed).map((p) => p.name);
+
+  it("is everyone, in the order given, until something is typed", () => {
+    expect(found("")).toEqual(all.map((p) => p.name));
+    expect(found("   ")).toEqual(all.map((p) => p.name));
+  });
+  it("finds any part of the name, however many there are, best first", () => {
+    expect(found("omar")).toEqual(["Omar Elsharkawy", "Tarek Omar"]);
+    expect(found("Omar El-Sh")).toEqual(["Omar Elsharkawy"]);
+    expect(searchPlayers(Array.from({ length: 12 }, (_, i) => P(`Ahmed ${"abcdefghijkl"[i]}`)), "ahmed")).toHaveLength(12);
+  });
+  it("finds a nickname too, once", () => {
+    expect(found("sharko")).toEqual(["Omar Elsharkawy"]);
+    expect(found("awad")).toEqual(["Ahmed Awad"]);
+  });
+  it("finds nobody for a name nobody has, or one typed in Arabic", () => {
+    expect(found("zeyad")).toEqual([]);
+    expect(found("عمر")).toEqual([]);
   });
 });
