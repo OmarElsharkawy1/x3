@@ -38,6 +38,10 @@ for (const theme of ["light", "dark"] as const) {
     const check = checker(page, problems);
     await page.getByRole("button", { name: "Sign in with Google" }).waitFor();
     await check("sign in");
+    await page.goto("/t/n1");
+    await page.getByRole("banner").getByRole("link", { name: "Sign in" }).waitFor();
+    await page.locator(".champ").waitFor();
+    await check("a night, signed out");
     await signIn(page);
     await check("home");
     for (const [name, path, ready] of [

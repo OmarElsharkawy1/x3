@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { useSessionContext } from "../session";
 import { useCanSeeMoney, useClubTournaments } from "../data/hooks";
@@ -11,8 +11,8 @@ import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import NightRow from "../components/NightRow";
 import PageHead from "../components/PageHead";
-import SignInButton from "../components/SignInButton";
 import { useNow } from "../lib/useNow";
+import { SignInScreen } from "./SignIn";
 
 const PlayerHome = lazy(() => import("./PlayerHome"));
 const Waiting = lazy(() => import("../components/Waiting"));
@@ -20,24 +20,9 @@ const Waiting = lazy(() => import("../components/Waiting"));
 export default function Home() {
   const s = useSessionContext();
   if (s.loading) return <Loading what="your tournaments" head />;
-  if (!s.user) return <SignIn error={s.error} />;
+  if (!s.user) return <SignInScreen />;
   if (!s.membership) return <PlayerHome />; // signed in, not an organizer (that's by invitation): a player
   return <Dashboard />;
-}
-
-function SignIn({ error }: { error: string | null }) {
-  const [err, setErr] = useState<string | null>(error);
-  return (
-    <div className="hero landing">
-      <h1>Padel nights, scored live</h1>
-      <p className="hero-meta">Open the link you were sent for scores, courts and rankings, with no account. Sign in to join a night, or to run one.</p>
-      <div className="landing-acts">
-        <SignInButton onError={setErr} />
-        <Link className="btn" to="/rankings"><Icon name="ranking" />See the player rankings</Link>
-      </div>
-      {err && <div className="banner err" role="alert">{err}</div>}
-    </div>
-  );
 }
 
 function Dashboard() {

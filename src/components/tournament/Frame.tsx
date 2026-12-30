@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { UpLink } from "../../nav";
+import { SignInLink } from "../../nav";
 import { hasTeams } from "../../lib/nightPlayers";
 import type { Entry, Match, Team, Tournament } from "../../lib/types";
 import Header, { DetailsForm } from "./Header";
@@ -97,7 +97,7 @@ export default function Frame({ t, teams, matches, entries, unsent, labels, isAd
       <Link className="card golink" to={`/rankings/c/${t.clubId}`}><Icon name="ranking" /><span>Player rankings</span><Icon name="next" /></Link>
       {!isAdmin && (
         <p className="muted small">
-          Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <UpLink to="/">Sign in</UpLink> to edit.</>}
+          Scores update live. {signedIn ? "Only this club's admins can edit." : <>Organizer? <SignInLink /> to edit.</>}
         </p>
       )}
       {unsavedTeams && shown !== "teams" && (

@@ -94,13 +94,22 @@ export function UpLink({ to, onClick, ...rest }: Omit<LinkProps, "to"> & { to: s
   );
 }
 
-/** A redirect Home (signed out, or no access): returns to the first screen, like the logo, instead of swapping in place. */
-export function GoHome() {
+/** To the sign-in screen, and back to this one once signed in. */
+export function SignInLink({ className }: { className?: string }) {
+  const { pathname } = useLocation();
+  return <Link className={className} to={`/signin?from=${encodeURIComponent(pathname)}`}>Sign in</Link>;
+}
+
+/** A redirect up the path: returns to that screen, like an UpLink, instead of swapping in place. */
+export function GoUp({ to }: { to: string }) {
   const { up } = useNav();
   const done = useRef(false);
-  useEffect(() => { if (!done.current) { done.current = true; up("/"); } }, [up]);
+  useEffect(() => { if (!done.current) { done.current = true; up(to); } }, [up, to]);
   return null;
 }
+
+/** Signed out, or no access. */
+export const GoHome = () => <GoUp to="/" />;
 
 /** The ‹ in the top bar, on every screen but Home. */
 export function BackButton() {

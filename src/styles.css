@@ -137,7 +137,7 @@ p { text-wrap: pretty; max-width: 65ch; }
 .page > * { min-width: 0; }
 
 /* Anything on the band runs edge to edge: its shadow paints the sides and the clip keeps it to its own height. */
-.hero, .tabs, .notices { background-color: var(--band); color: var(--on-band); box-shadow: 0 0 0 100vmax var(--band); clip-path: inset(0 -100vmax); }
+.hero, .tabs, .notices, .signin { background-color: var(--band); color: var(--on-band); box-shadow: 0 0 0 100vmax var(--band); clip-path: inset(0 -100vmax); }
 .hero {
   margin: 0 calc(-1 * var(--gr)) 0 calc(-1 * var(--gl)); padding: 8px var(--gr) 20px var(--gl);
   display: grid; gap: 12px;
@@ -358,12 +358,27 @@ input[type="checkbox"]:disabled { opacity: .5; }
 
 /* ---------- Sign in ---------- */
 
-.landing { min-height: calc(100vh - var(--bar)); min-height: calc(100svh - var(--bar)); align-content: center; gap: 24px; margin-bottom: calc(-48px - env(safe-area-inset-bottom, 0px)); padding-bottom: 20vh; background-image: var(--court); background-repeat: no-repeat; background-position: left 40% bottom -250px; background-size: 760px auto; } /* the one screen with room for the drawing: behind titles and buttons it read as scratches */
-.landing h1 { font-size: 36px; max-width: 9.5em; }
-.landing .hero-meta { font-size: 16px; max-width: 34ch; }
-.landing-acts { display: grid; gap: 12px; max-width: 360px; }
-.landing-acts .btn { min-height: 52px; font-size: 16px; }
-.btn.google { background: #fff; color: #1F1F1F; font-weight: 600; }
+/* The headline on the court, and signing in on a sheet under it (a card where there's room beside it). */
+.signin {
+  min-height: calc(100vh - var(--bar)); min-height: calc(100svh - var(--bar));
+  margin: 0 calc(-1 * var(--gr)) calc(-48px - env(safe-area-inset-bottom, 0px)) calc(-1 * var(--gl));
+  display: grid; grid-template-rows: 1fr auto;
+  background-image: var(--court); background-repeat: no-repeat; background-position: left 40% bottom 60px; background-size: 760px auto; /* the one screen with room for the drawing: behind titles and buttons it read as scratches */
+}
+.signin h1 { align-self: end; font-size: 36px; font-weight: 800; line-height: 1.12; letter-spacing: -.01em; max-width: 9.5em; padding: 32px var(--gr) 32px var(--gl); }
+.signin-sheet {
+  display: grid; gap: 16px; padding: 24px var(--gr) calc(env(safe-area-inset-bottom, 0px) + 24px) var(--gl);
+  background: var(--surface); color: var(--fg); border-radius: var(--radius) var(--radius) 0 0;
+}
+.signin-sheet .btn { min-height: 52px; }
+.signin-sheet .btn.google { font-size: 16px; }
+.signin-sheet p { max-width: 44ch; }
+.signin-more { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+@media (min-width: 600px) {
+  .signin { grid-template-rows: auto auto; align-content: center; padding-bottom: 10vh; }
+  .signin-sheet { width: 440px; margin-left: var(--gl); padding: 24px; border-radius: var(--radius); }
+}
+.btn.google { background: #fff; border-color: #747775; color: #1F1F1F; font-weight: 600; }
 .btn.google .icon { width: 20px; height: 20px; }
 
 /* ---------- Home ---------- */
@@ -766,7 +781,8 @@ details .ask-list { color: var(--fg); }
 .acct-club .tick { width: 20px; flex: none; color: var(--gold-text); }
 .acct-club .club-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .acct-club .club-role { font-size: 14px; font-weight: 400; color: var(--muted); }
-.acct-link { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border-top: 1px solid var(--line); font-weight: 600; text-decoration: none; }
+.acct-link { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none; color: inherit; font-weight: 600; text-align: left; text-decoration: none; }
+button.acct-link { cursor: pointer; }
 .acct-link + .acct-sec { border-top: 1px solid var(--line); }
 .acct-signout {
   display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none;

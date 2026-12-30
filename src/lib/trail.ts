@@ -17,6 +17,12 @@ export function parentOf(pathname: string): string {
   return "/";
 }
 
+/** The screen someone came to sign in from (/signin?from=/t/abc). Anything that isn't a screen of ours is Home. */
+export function signInFrom(search: string): string {
+  const from = new URLSearchParams(search).get("from") ?? "";
+  return /^\/(?![/\\])/.test(from) && !/^\/signin\b/.test(from) ? from : "/";
+}
+
 /** The trail after landing on `pathname` at history index `idx`: entries past it are gone. */
 export function recordTrail(trail: readonly string[], idx: number, pathname: string): string[] {
   const next = Array.from({ length: idx + 1 }, (_, i) => trail[i] ?? "");

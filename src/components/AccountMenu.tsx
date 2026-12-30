@@ -5,6 +5,7 @@ import type { User } from "firebase/auth";
 import { signOut, type Membership } from "../data/api";
 import { readChoice, saveChoice, type ThemeChoice } from "../lib/theme";
 import Icon, { type IconName } from "./Icon";
+import ShareApp from "./ShareApp";
 import { formatBuildTime } from "../lib/buildInfo";
 
 /** What a check for a new version of the app found. "unavailable": no service worker (dev server, old browser). */
@@ -140,6 +141,7 @@ export default function AccountMenu({ user, membership, memberships, onSwitchClu
               )}
             {!needRefresh && CHECK_NOTE[check] && <div className="small muted" role="status">{CHECK_NOTE[check]}</div>}
           </div>
+          <ShareApp className="acct-link" />
           <button type="button" className="acct-signout" onClick={() => { setOpen(false); signOut(); }}><Icon name="signout" />Sign out</button>
         </div>
       )}

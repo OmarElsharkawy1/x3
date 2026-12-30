@@ -5,6 +5,7 @@ import { useOnline, useSession } from "./data/hooks";
 import { SessionContext } from "./session";
 import { firebaseConfigured, usingEmulators } from "./firebase";
 import Home from "./pages/Home";
+import SignIn from "./pages/SignIn";
 import TournamentPage from "./pages/TournamentPage";
 import { ClubRankings, RankingsPicker } from "./pages/Rankings";
 import PlayerHistory, { OldPlayerLink } from "./pages/PlayerHistory";
@@ -14,7 +15,7 @@ import Icon from "./components/Icon";
 import Loading from "./components/Loading";
 import AccountMenu, { type UpdateCheck } from "./components/AccountMenu";
 import { SERVER_TIMEOUT_MS, withTimeout } from "./lib/timeout";
-import { BackButton, SideLink, UpLink, useTrail } from "./nav";
+import { BackButton, SideLink, SignInLink, UpLink, useTrail } from "./nav";
 
 // Organizer screens load when opened, so players following a link don't download them. (Installed, all of it is offline.)
 const SIDE = ["/players", "/admins"];
@@ -53,6 +54,7 @@ export default function App() {
           <span className="padel">PADEL</span>
         </UpLink>
         <span className="spacer" />
+        {!session.loading && !session.user && pathname !== "/" && pathname !== "/signin" && <SignInLink className="navlink" />}
         {session.user && (
           <>
             {session.membership && <>
@@ -81,6 +83,7 @@ export default function App() {
         <Suspense fallback={<Loading what="this screen" head />}>
         <Routes>
           <Route path="/" element={<Home />} />
+          <Route path="/signin" element={<SignIn />} />
           <Route path="/new" element={<NewTournament />} />
           <Route path="/admins" element={<Admins />} />
           <Route path="/players" element={<Players />} />
