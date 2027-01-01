@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isInstalled } from "../lib/device";
 import Icon from "./Icon";
 
 const KEY = "x3-install-hint-dismissed";
@@ -21,7 +22,6 @@ export default function InstallHint() {
     try { return localStorage.getItem(KEY) === "1"; } catch { return false; }
   });
   const [early] = useState(firstVisit);
-  const standalone = window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
 
   useEffect(() => {
@@ -30,7 +30,7 @@ export default function InstallHint() {
     return () => window.removeEventListener("beforeinstallprompt", h);
   }, []);
 
-  if (standalone || early || dismissed || (!deferred && !ios)) return null;
+  if (isInstalled() || early || dismissed || (!deferred && !ios)) return null;
   const close = () => { setDismissed(true); try { localStorage.setItem(KEY, "1"); } catch { /* ignore */ } };
 
   return (

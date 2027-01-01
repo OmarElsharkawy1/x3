@@ -56,6 +56,12 @@ for (const theme of ["light", "dark"] as const) {
       if (name === "matches") await page.getByRole("link", { name: /Your rating .* from this night/ }).waitFor();
       await check(name);
     }
+    await page.goto("/t/n1");
+    await page.getByRole("button", { name: "Schedule image" }).click();
+    await page.getByRole("dialog", { name: "Schedule" }).getByRole("img").waitFor();
+    await check("the schedule image");
+    await page.getByRole("button", { name: "Zoom in" }).click();
+    await check("the schedule image, zoomed in");
     await page.goto("/rankings/c/x3");
     await page.getByLabel("Search players").fill("adam");
     await check("searching the ranking");

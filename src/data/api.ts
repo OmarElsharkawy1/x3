@@ -37,18 +37,16 @@ import { checkName, nameKey, nicknameFormatError, tidyName } from "../lib/names"
 import { ServerTimeoutError, withTimeout } from "../lib/timeout";
 import type { MoneyNight, MoneyRules } from "../lib/money";
 import type { Account, Application, Entry, Gender, Match, Player, Side, Team, TeamsPerGroup, Tournament } from "../lib/types";
+import { isInstalled } from "../lib/device";
 import { eventId, replay, type Ratings, type StoredEvent } from "../lib/rating";
 
 /* ---------------- Auth ---------------- */
-
-const isStandalone = () =>
-  window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 
 export async function signInWithGoogle() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
   // Installed iPhone apps can't open popups reliably, so they use a redirect.
-  if (isStandalone()) return signInWithRedirect(auth, provider);
+  if (isInstalled()) return signInWithRedirect(auth, provider);
   try {
     await signInWithPopup(auth, provider);
   } catch (e: any) {

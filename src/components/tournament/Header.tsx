@@ -11,6 +11,7 @@ import type { Labels } from "./shared";
 import MinutesInput from "../MinutesInput";
 import Icon from "../Icon";
 import PageHead from "../PageHead";
+import ImageViewer from "./ImageViewer";
 import { useNightImage } from "./useNightImage";
 
 /** Title, progress, and what you can do with the night: share its link, results (once there's a champion) and schedule (once every team is full), and (admins) edit it. */
@@ -38,10 +39,11 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, endT
       </div>
       <div className={`acts n${1 + Number(finished) + Number(full) + Number(isAdmin)}`}>
         <button className="act" onClick={share}><Icon name="share" />Share link</button>
-        {finished && <button className="act" onClick={() => void image.share("results")} disabled={image.busy !== null}><Icon name="trophy" />{image.busy === "results" ? "Making…" : "Results image"}</button>}
-        {full && <button className="act" onClick={() => void image.share("schedule")} disabled={image.busy !== null}><Icon name="image" />{image.busy === "schedule" ? "Making…" : "Schedule image"}</button>}
+        {finished && <button className="act" onClick={(e) => void image.open("results", e.currentTarget)} disabled={image.busy !== null}><Icon name="trophy" />{image.busy === "results" ? "Making…" : "Results image"}</button>}
+        {full && <button className="act" onClick={(e) => void image.open("schedule", e.currentTarget)} disabled={image.busy !== null}><Icon name="image" />{image.busy === "schedule" ? "Making…" : "Schedule image"}</button>}
         {isAdmin && <button className="act" aria-expanded={editing} onClick={() => onEdit(!editing)}><Icon name="edit" />Edit details</button>}
       </div>
+      {image.made && <ImageViewer file={image.made.file} title={image.made.kind === "results" ? "Results" : "Schedule"} night={t.name} onClose={image.close} />}
     </PageHead>
   );
 }

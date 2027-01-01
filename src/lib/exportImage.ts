@@ -339,18 +339,3 @@ export async function renderResultsImage(t: Tournament, teams: Team[], matches: 
   ctx.fillText(`Every score and the player rankings: ${location.host}`, P, y);
   return finishImage(c, y + P);
 }
-
-/** Share sheet on phones (WhatsApp etc.), download elsewhere. */
-export async function shareOrDownload(blob: Blob, filename: string) {
-  const file = new File([blob], filename, { type: "image/png" });
-  const nav = navigator as any;
-  if (nav.canShare?.({ files: [file] })) {
-    try { await nav.share({ files: [file], title: filename }); return "shared"; }
-    catch (e: any) { if (e?.name === "AbortError") return "cancelled"; }
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 5000);
-  return "downloaded";
-}

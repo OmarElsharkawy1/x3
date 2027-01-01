@@ -323,6 +323,24 @@ input[type="checkbox"]:disabled { opacity: .5; }
 }
 .toast .icon { color: var(--gold); }
 
+/* A night's image over the whole screen: its name and ✕ on top, the picture scrolling between, Share and Download at the bottom. */
+html:has(dialog[open]) { overflow: hidden; }
+.viewer {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
+  background: var(--band); color: var(--on-band);
+}
+.viewer::backdrop { background: rgba(11, 20, 38, .7); }
+.viewer-in { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
+.viewer-top { display: flex; align-items: center; gap: 4px; padding: calc(env(safe-area-inset-top, 0px) + 8px) calc(var(--gr) - 12px) 8px var(--gl); }
+.viewer-top b { flex: 1; font: 700 18px/1.2 var(--display); }
+.viewer-pic { overflow: auto; overscroll-behavior: contain; display: grid; }
+.viewer-pic img { display: block; width: 100%; height: auto; margin: auto; cursor: zoom-in; }
+.viewer-pic.big img { width: max(860px, 150%); max-width: none; cursor: zoom-out; }
+.viewer-foot { display: grid; gap: 8px; padding: 12px var(--gr) calc(env(safe-area-inset-bottom, 0px) + 12px) var(--gl); font-size: 14px; color: var(--on-band-2); }
+.viewer-foot .btn { flex: 1; min-height: 48px; }
+.viewer-foot .btn:not(.primary) { background: var(--band-tile); border-color: transparent; color: var(--on-band); box-shadow: none; }
+@media (min-width: 760px) { .viewer { width: 720px; height: calc(100% - 48px); margin: auto; border-radius: var(--radius); } }
+
 /* Something isn't saved: what, and the button for it, at the bottom of the screen for as long as that's true. */
 .savebar {
   position: sticky; bottom: 0; z-index: 8; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
@@ -813,6 +831,7 @@ button.acct-link { cursor: pointer; }
 
   .acct-panel { animation: drop .16s var(--ease); transform-origin: calc(100% - 20px) 0; }
   .toast { animation: rise .22s var(--ease); }
+  .viewer[open] { animation: show .16s var(--ease); }
   .confirm, .opts, .paste, .err-text, .banner.err { animation: settle .18s var(--ease); }
   .slot .matches, .tabpanel > * { animation: settle .2s var(--ease); }
   .now-pill::before { animation: beat 1.8s ease-in-out infinite; }

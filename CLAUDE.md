@@ -67,7 +67,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 - **Home** lists Tonight (until 5 AM), Coming up and Past nights. A new night starts with the last one's size and match length.
 - **Backup** (Admins page, the owner only): downloads one JSON file with everything the club has. The free plan makes no backups. Restoring is by hand.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting"), the round on now marked. The names scroll with the rest (Omar's choice: don't pin them).
-- **Schedule image:** offered only once every team has its two players (`teamsFull`; Omar: "remove the option to generate a schedule until the teams are full"), to organizers and players alike; an old typed name counts as a whole team. A PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
+- **Schedule image:** offered only once every team has its two players (`teamsFull`; Omar: "remove the option to generate a schedule until the teams are full"), to organizers and players alike; an old typed name counts as a whole team. A PNG drawn on a canvas. Tapping it (or **Results image**) opens it in the app to look at (`ImageViewer`, a `<dialog>`, so Android's Back closes it; Omar: "view the schedule image without sharing it. And to download it"): a tap zooms in to where you tapped, and **Share** (the phone's share sheet, WhatsApp) and **Download** are under it. On the iPhone's Home Screen app there's no Download, because there it does nothing or leaves you on a page with no way back: it says "To save it to Photos, tap Share, then Save Image." **Share results image** under the final still shares in one tap. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
 - **PWA:** installable (the tip shows from someone's second visit, never the first), offline Firestore cache (scores entered offline sync later), and an update prompt. Offline, organizers read that their scores are kept and sent; players read that what they see may be out of date.
 - **Finances (private, a temporary tool until the Payments feature):** only in clubs with `finances: true` (X3; not SH-Padel), and there only the owner and the admins the owner switches on (**Can see money** on the Admins page) ever see money. It's meant for Sharkawy (owner), Hagar and Anas. The rules enforce it, not just the screens.
   - **Money tab** on each tournament (4th tab): one fixed fee per player (EGP), who paid, Courts / Snacks / Other expenses, profit (or loss) and where it goes. A night with a list counts Paid from the list ("Paid 2 of 3 · Collected 600 · Owed 300", "Not paid yet: …", "Tick who paid on the Teams tab."). A night with no list (older nights, typed teams with two rows each) keeps its own Paid ticks here; they use arrayUnion/arrayRemove so two people ticking at once both count.
@@ -109,7 +109,10 @@ src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, tak
 src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), hasTeams(), teamsFull(), nightRows()
 src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), timeRange(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
-src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts) + shareOrDownload()
+src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts)
+src/lib/imageFile.ts     what happens to a drawn picture: canShareFile(), shareFile(), downloadFile(), shareOrDownload()
+src/lib/device.ts        isInstalled() (opened from the Home Screen), isIOS()
+src/lib/useSaid.ts       a button that says "Link copied" or "Downloaded" for a moment
 src/lib/theme.ts         System/Light/Dark choice (localStorage x3.theme); index.html's inline script applies it before paint
 src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ is set by vite.config.ts)
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
@@ -144,7 +147,7 @@ src/components/tournament/  shared by both tournament pages: Frame (header, tabs
                          GroupTable, TeamSchedule, TeamsEditor + ClearScores, NightPlayers (the night's list), Registration (organizers), JoinCard (players), RatingsBar (Finalize/Undo, StaleBanner, RecalcBanner),
                          shared (labels, group colors)
                          MyMatches, Champions (+ ChampionsNote), PasteList, Knockouts (the list on the Standings tab), NoTeams,
-                         TeamShort (a team's short name, broken only between its players: use it for any short team name), useNightImage
+                         TeamShort (a team's short name, broken only between its players: use it for any short team name), useNightImage, ImageViewer (look at an image, then Share or Download)
 src/components/          PageHead (the navy band every screen starts with), Icon, Loading,
                          AccountRequest (approve a player), SignUpForm, Choice (one of a few: SideChoice, GenderChoice), SignInButton, NightRow (a night in a list), Waiting, ShareApp,
                          PlayerSearch (the search box over a list), PlayerPicker (one player box), RatingChart (a player's rating, inline SVG), ErrorBoundary, TeamPlayersFields (two pickers per seat), SplitEditor (profit split), AccountMenu (the avatar), InstallHint
