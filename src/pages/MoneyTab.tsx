@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useSessionContext } from "../session";
 import { useAllPlayers, useMoneyNights, useMoneyPeople, useMoneyRules } from "../data/hooks";
 import { saveMoneyNight, setPaid, type MoneyNightCreate, type MoneyNightPatch } from "../data/api";
@@ -23,6 +23,7 @@ export default function MoneyTab({ t, teams, players, entries }: { t: Tournament
   const clubPlayers = useAllPlayers();
   const [editingSplit, setEditingSplit] = useState(false);
   const [failed, setFailed] = useState(false);
+  const started = useRef<string | null>(null); // the night whose first change went from this phone
 
   const record = nights?.find((n) => n.id === t.id) ?? null;
   // What the night would be if nobody had touched it yet; written with its first change.
@@ -40,12 +41,18 @@ export default function MoneyTab({ t, teams, players, entries }: { t: Tournament
 
   if (!fresh) return <Loading what="money" />;
   const night: MoneyNight = record ?? { id: t.id, tournamentName: t.name, date: t.date, ...fresh };
-  const create = record ? undefined : fresh;
+  // The first change also writes what the night starts from, and only the first: a second one can come before the
+  // listener has heard of it, and would put the fee just typed back to its starting value.
+  const create = () => {
+    if (record || started.current === t.id) return undefined;
+    started.current = t.id;
+    return fresh;
+  };
   const key = { id: t.id, name: t.name, date: t.date };
   // Writes land in the local cache at once and reach the server when there's a connection.
-  const report = () => setFailed(true);
-  const save = (patch: MoneyNightPatch) => { setFailed(false); saveMoneyNight(t.clubId, key, patch, uid, create).catch(report); };
-  const tick = (k: string, on: boolean) => { setFailed(false); setPaid(t.clubId, key, k, on, uid, create).catch(report); };
+  const report = () => { started.current = null; setFailed(true); };
+  const save = (patch: MoneyNightPatch) => { setFailed(false); saveMoneyNight(t.clubId, key, patch, uid, create()).catch(report); };
+  const tick = (k: string, on: boolean) => { setFailed(false); setPaid(t.clubId, key, k, on, uid, create()).catch(report); };
 
   const hasList = entries.length > 0;
   const paid = paidKeys(night, entries);

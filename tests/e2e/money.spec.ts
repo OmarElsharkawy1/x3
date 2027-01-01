@@ -52,3 +52,22 @@ test("money is not shown to a guest, or to an admin who isn't switched on", asyn
   await expect(page.getByRole("tab", { name: "Money" })).toHaveCount(0);
   await expect(page.locator(".money")).toHaveCount(0);
 });
+
+test("two amounts entered one right after the other are both kept", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("n1", { date: "2026-12-19", teams: true, paid: ["p1"] });
+  await signIn(page);
+  await page.goto("/t/n1#money");
+  const box = async (label: string) => (await page.getByLabel(label).elementHandle())!;
+  // Both before the phone's database has answered the first: the second once put the night's starting fee (0) back.
+  await page.evaluate((boxes) => {
+    for (const [el, amount] of boxes as [HTMLInputElement, string][]) {
+      el.focus();
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, amount);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.blur();
+    }
+  }, [[await box("Fee per player (EGP)"), "1000"], [await box("Courts"), "2000"]] as const);
+  await expect.poll(async () => { const m = await read("clubs/x3/money/n1"); return [m?.fee, m?.courts, m?.split?.length]; }).toEqual([1000, 2000, 1]);
+  await expect(page.locator(".money")).toContainText("Collected 1,000");
+});
