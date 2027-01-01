@@ -1,5 +1,5 @@
 import type { Browser, Page } from "@playwright/test";
-import { askDoc, askedFor, expect, goOffline, inDays, linkPlayer, list, patch, put, read, sealed, seedCup, seedNight, signIn, signInAs, test } from "./fixtures";
+import { askDoc, askedFor, expect, fitsWidth, goOffline, inDays, linkPlayer, list, patch, put, read, sealed, seedCup, seedNight, signIn, signInAs, test } from "./fixtures";
 
 const HODA = { email: "hoda@example.com", name: "Hoda N" }; // p7 on the list is Hoda Nabil
 const soon = inDays(2);
@@ -215,6 +215,115 @@ test("an organizer fills in a player's side and male or female, and disconnects 
   await expect(page.getByRole("button", { name: "Delete Basel Nabil" })).toBeVisible();
   await expect.poll(() => read("accounts/u9")).toBeNull();
   expect(await read("players/p2")).toMatchObject({ uid: null, name: "Basel Nabil" });
+});
+
+test("someone who signs up under a slightly different name is asked if they're already on the list", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await put({ "players/p31": { name: "Mohamed Abdelshafy", nameKey: "mohamedabdelshafy", nickname: "Shafy", clubId: "x3", ratedMatches: 8, uid: null, createdBy: "seed" } });
+  await page.goto("/");
+  const uid = await signInAs(page, { email: "shafy@example.com", name: "Shafy" });
+  await page.getByLabel("Your name").fill("Mohamed A. Shafy");
+  await page.getByRole("button", { name: /as a new player/ }).click();
+  await expect(page.getByText("Are you Mohamed Abdelshafy?")).toBeVisible();
+  await page.getByRole("button", { name: "Male", exact: true }).click();
+  await page.getByRole("button", { name: "Both sides" }).click();
+  // It can't be walked past.
+  const send = page.getByRole("button", { name: "Send", exact: false }).last();
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("Still missing: whether you're already on the list");
+  expect(await read(`accounts/${uid}`)).toBeNull();
+  // New after all, then not.
+  await page.getByRole("button", { name: "No, I'm new" }).click();
+  await expect(page.getByText("Are you Mohamed Abdelshafy?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Remove Mohamed A. Shafy" }).click();
+  await page.getByLabel("Your name").fill("Mohamed Abdel Shafy Ahmed");
+  await page.getByRole("button", { name: /as a new player/ }).click();
+  await page.getByRole("button", { name: "Yes, that's me" }).click();
+  await send.click();
+  await expect.poll(() => read(`accounts/${uid}`)).toMatchObject({ status: "waiting", playerId: "p31", name: null });
+});
+
+test("one person on the list twice: an organizer merges the names, and the player's phone follows", async ({ page, browser, omar }) => {
+  expect(omar).toBeTruthy();
+  await night({ teams: true, onList: 16 });
+  await put({
+    "players/p31": { name: "Mohamed Abdelshafy", nameKey: "mohamedabdelshafy", nickname: "Shafy", clubId: "x3", ratedMatches: 8, ratings: { x3: { rating: 936.5, ratedMatches: 8 } }, uid: null, createdBy: "seed" },
+    "players/p32": { name: "Mohamed A. Shafy", nameKey: "mohamedashafy", clubId: "x3", ratedMatches: 0, uid: null, createdBy: "seed" },
+    "playerNames/mohamedabdelshafy": { playerId: "p31" }, "playerNames/mohamedashafy": { playerId: "p32" },
+    "tournaments/n1/entries/p32": { paid: true, clubId: "x3", tid: "n1", addedBy: "seed" },
+    "players/p33": { name: "Tarek Fahmy", nameKey: "tarekfahmy", clubId: "sh", ratedMatches: 3, uid: null, createdBy: "seed" },
+  });
+  await patch("tournaments/n1/teams/B4", { playerIds: ["p15", "p32"] });
+  const his = await phone(browser);
+  await his.goto("/");
+  const uid = await signInAs(his, { email: "shafy@example.com", name: "Shafy" });
+  await linkPlayer(uid, "p32", { side: "both" });
+  await expect(his.getByRole("heading", { name: "Mohamed A. Shafy" })).toBeVisible();
+
+  await signIn(page);
+  await page.goto("/players");
+  await page.getByLabel("Search players").fill("shafy");
+  // From either name: the one with matches stays.
+  await page.getByRole("button", { name: "Edit Mohamed Abdelshafy" }).click();
+  await page.getByRole("button", { name: "Same person as…" }).click();
+  await page.getByRole("button", { name: "Mohamed A. Shafy · no rated matches" }).click();
+  await expect(page.getByText("Mohamed Abdelshafy stays, with their 8 matches and ranking.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Edit Mohamed A. Shafy" }).click();
+  await page.getByRole("button", { name: "Same person as…" }).click();
+  // Nobody new can be added here, and a pair that can't be merged says why.
+  await page.getByLabel("Their other name").fill("zzz");
+  await expect(page.getByText("No player by that name", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: /as a new player/ })).toHaveCount(0);
+  await page.getByLabel("Their other name").fill("abdelsh");
+  await page.locator(".opts").getByRole("button", { name: "Mohamed Abdelshafy" }).click();
+  await expect(page.getByText("Are Mohamed A. Shafy and Mohamed Abdelshafy the same person?")).toBeVisible();
+  await fitsWidth(page);
+  await page.getByRole("button", { name: "Merge them" }).click();
+  await expect(page.getByText("Mohamed A. Shafy is now Mohamed Abdelshafy.")).toBeInViewport();
+  await expect(page.locator(".prow")).toHaveCount(1);
+  await expect(page.locator(".prow")).toContainText("937 · 8 matches");
+  expect(await read("players/p31")).toMatchObject({ uid, side: "both", nickname: "Shafy" });
+  expect(await read("players/p32")).toBeNull();
+  expect(await read("playerNames/mohamedashafy")).toBeNull();
+  expect(await entry("p31")).toMatchObject({ paid: true });
+  expect(await entry("p32")).toBeNull();
+  expect((await read("tournaments/n1/teams/B4")).playerIds).toEqual(["p15", "p31"]);
+
+  // His phone, open all along: the same account, now with his matches.
+  await expect(his.getByRole("heading", { name: "Mohamed Abdelshafy" })).toBeVisible();
+  await expect(his.getByRole("region", { name: "Coming up" })).toContainText("you've paid");
+  await his.reload();
+  await expect(his.getByRole("heading", { name: "Mohamed Abdelshafy" })).toBeVisible();
+  await his.context().close();
+});
+
+test("names that can't be merged yet say why, and nothing changes", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await night({ teams: true, onList: 16 });
+  await patch("players/p5", { ratedMatches: 4 });
+  await patch("players/p6", { ratedMatches: 2 });
+  await put({ "accounts/u1": askDoc({ email: "a@example.com", displayName: "Aya", playerId: "p20" }) });
+  await signIn(page);
+  await page.goto("/players");
+  const same = async (a: string, b: string) => {
+    await page.getByRole("button", { name: `Edit ${a}` }).click();
+    await page.getByRole("button", { name: "Same person as…" }).click();
+    await page.getByLabel("Their other name").fill(b);
+    await page.locator(".opts").getByRole("button", { name: b }).click();
+  };
+  await same("Galal Nabil", "Farah Nabil"); // p6 and p5
+  await expect(page.getByRole("alert")).toContainText("Galal Nabil and Farah Nabil both have rated matches, so they can't be merged.");
+  await page.getByRole("button", { name: "Edit Galal Nabil" }).click();
+  await same("Karim Samir", "Jana Samir"); // p20, and Aya says she's p20
+  await expect(page.getByRole("alert")).toContainText("Someone waiting to be approved says they're Karim Samir. Answer them first.");
+  await page.getByRole("button", { name: "Edit Karim Samir" }).click();
+  await same("Adam Nabil", "Dina Nabil"); // p1 on A1, p3 on A2
+  await page.getByRole("button", { name: "Merge them" }).click();
+  await expect(page.getByRole("alert")).toContainText("Both names are on a team in Friday Padel");
+  expect((await read("tournaments/n1/teams/A1")).playerIds).toEqual(["p1", "p2"]);
+  expect(await read("players/p1")).toMatchObject({ name: "Adam Nabil" });
 });
 
 test("from the Players page: someone who came from a night goes on its list in the same tap, or waits their turn", async ({ page, omar }) => {

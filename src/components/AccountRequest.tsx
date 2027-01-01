@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { approveAccount, NameTakenError, PlayerHasAccountError, refuseAccount } from "../data/api";
 import { membershipFor, useOne, useOnline } from "../data/hooks";
-import { nameKey, pickerOptions } from "../lib/names";
+import { mightBe, nameKey } from "../lib/names";
 import { isNew, newPlayer } from "../lib/newPlayer";
 import { clubStanding } from "../lib/rating";
 import { GENDER_NAMES, nightToday, SIDE_NAMES } from "../lib/signup";
@@ -32,7 +32,7 @@ export default function AccountRequest({ a, players, here, full = false, say }: 
   const player = players.find((p) => p.id === who.id);
   // A new name that's already on the list, or close to one that is.
   const twin = who.name ? players.find((p) => p.nameKey === nameKey(who.name!)) : undefined;
-  const near = who.name && !twin ? pickerOptions(players, who.name).similar : [];
+  const near = who.name && !twin ? mightBe(players, who.name) : [];
   const claimed = Boolean(player?.uid);
   const found = here ?? from;
   const night = found && membershipFor(s, found.clubId) && !found.finalizedAt && found.date >= nightToday(new Date()) ? found : null;

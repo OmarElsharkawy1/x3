@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkName, checkNickname, displayShort, enterPick, nameKey, nicknameFormatError, nightPickerOptions, pickerOptions, searchPlayers, shortName, tidyName } from "./names";
+import { checkName, checkNickname, displayShort, enterPick, nameKey, nicknameFormatError, nightPickerOptions, pickerOptions, searchPlayers, shortName, tidyName, mightBe } from "./names";
 import type { Player } from "./types";
 
 const P = (name: string, id = nameKey(name)): Player =>
@@ -65,6 +65,24 @@ describe("picker options", () => {
     expect(names(pickerOptions(club, "Omar Elsharkawi").similar)).toEqual(["Omar Elsharkawy"]);
     expect(names(pickerOptions(club, "Mohamed Hassan").similar)).toEqual(["Mohamed Ahmed Hassan"]);
     expect(pickerOptions(club, "Omar Els").similar).toEqual([]); // both Omars are already matches
+  });
+  it("did you mean: a family name cut short, a nickname, or a name added", () => {
+    const shafy: Player = { ...P("Mohamed Abdelshafy"), nickname: "Shafy" };
+    const who = (typed: string, list = [shafy]) => names(pickerOptions(list, typed).similar);
+    expect(who("Mohamed A. Shafy")).toEqual(["Mohamed Abdelshafy"]);
+    expect(who("Mohammed Abdel Shafy", [P("Mohamed Abdelshafy")])).toEqual(["Mohamed Abdelshafy"]);
+    expect(who("Mohamed Abdelshafy Ahmed")).toEqual(["Mohamed Abdelshafy"]);
+    expect(who("Omar Sharkawy", [P("Omar Elsharkawy")])).toEqual(["Omar Elsharkawy"]);
+    expect(who("Mohamed Bebo", [{ ...P("Mohamed Tarek"), nickname: "Bebo" }])).toEqual(["Mohamed Tarek"]);
+    // Another person with the same family name, or whose family name is someone's nickname.
+    expect(who("Karim Shafy")).toEqual([]);
+    expect(who("Mohamed Samir")).toEqual([]);
+  });
+  it("who a new name could already be: close names, and longer ones that start the same", () => {
+    const list = [P("Ahmed Mohamed Talal"), P("Ahmed Mohamad"), P("Karim Saleh")];
+    expect(names(mightBe(list, "Ahmed Mohamed"))).toEqual(["Ahmed Mohamed Talal", "Ahmed Mohamad"]);
+    expect(mightBe(list, "Karim Saleh")).toEqual([]); // that is Karim: nobody to ask about
+    expect(mightBe(list, "Tarek Fahmy")).toEqual([]);
   });
   it("Enter picks the only free match, but never over a new name being typed", () => {
     const none = new Map<string, string>();

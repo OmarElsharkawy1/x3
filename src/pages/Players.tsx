@@ -1,5 +1,5 @@
 import { useTitle } from "../lib/useTitle";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GoHome } from "../nav";
 import { useSessionContext } from "../session";
 import { membershipFor, useAllPlayers, useGenders, useOnline, useWaitingAccounts } from "../data/hooks";
@@ -15,17 +15,20 @@ import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import PageHead from "../components/PageHead";
 import PlayerSearch from "../components/PlayerSearch";
+import SamePerson from "../components/SamePerson";
 
 const shortDate = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** The one player list every club shares (admins only): approve new accounts, add, edit (name, nickname, side, male or female), and delete players your clubs added. */
+/** The one player list every club shares (admins only): approve new accounts, add, edit (name, nickname, side, male or female), merge two names that are one person, and delete players your clubs added. */
 export default function Players() {
   useTitle("Players");
   const s = useSessionContext();
   const players = useAllPlayers();
   const waiting = useWaitingAccounts(s.confirmed);
   const genders = useGenders(s.confirmed);
-  const [said, setSaid] = useState<string | null>(null); // what happened to the last account
+  const [said, setSaid] = useState<string | null>(null); // what happened to the last account, or the last two names merged
+  const saidRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (said) saidRef.current?.scrollIntoView({ block: "nearest" }); }, [said]); // the row it's about may be gone
   const online = useOnline();
   const [newName, setNewName] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -34,6 +37,7 @@ export default function Players() {
   const [q, setQ] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; text: string; nick: string; side: Side | null; gender: Gender | null } | null>(null); // the Edit details form
   const [unlinking, setUnlinking] = useState<string | null>(null); // asking before disconnecting their account
+  const [merging, setMerging] = useState<string | null>(null); // picking the other name of the same person
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null); // the row whose Rename and Delete are showing
   const [rowMsg, setRowMsg] = useState<{ id: string; text: string } | null>(null);
@@ -144,7 +148,7 @@ export default function Players() {
           {waiting!.map((a) => <AccountRequest key={a.id} a={a} players={list} say={setSaid} />)}
         </section>
       )}
-      {said && <div className="banner ok" role="status"><Icon name="check" />{said}</div>}
+      {said && <div className="banner ok said" role="status" ref={saidRef}><Icon name="check" />{said}</div>}
 
       {!(searching && !shown.length) && <div className="card stack">
         {players !== null && <h2>{searching && `${shown.length} of `}{list.length} {list.length === 1 ? "player" : "players"}</h2>}
@@ -183,13 +187,18 @@ export default function Players() {
                       {plays(p) && <div className="muted small">{plays(p)}</div>}
                     </div>
                     <button className="x" type="button" aria-label={`Edit ${p.name}`} aria-expanded={openId === p.id}
-                      onClick={() => { setOpenId(openId === p.id ? null : p.id); setConfirmDel(null); setUnlinking(null); setRowMsg(null); }}>
+                      onClick={() => { setOpenId(openId === p.id ? null : p.id); setConfirmDel(null); setUnlinking(null); setMerging(null); setRowMsg(null); }}>
                       <Icon name="edit" />
                     </button>
                   </div>
-                  {openId === p.id && (
+                  {openId === p.id && merging === p.id && (
+                    <SamePerson p={p} players={list} waiting={waiting ?? []} onClose={() => setMerging(null)}
+                      onDone={(text) => { setMerging(null); setOpenId(null); setSaid(text); }} />
+                  )}
+                  {openId === p.id && merging !== p.id && (
                     <div className="row">
                       <button className="btn" type="button" onClick={() => { setRenaming({ id: p.id, text: p.name, nick: p.nickname ?? "", side: p.side ?? null, gender: genders.get(p.id) ?? null }); setConfirmDel(null); setRowMsg(null); }}>Edit details</button>
+                      {list.length > 1 && <button className="btn" type="button" onClick={() => { setMerging(p.id); setSaid(null); setUnlinking(null); setConfirmDel(null); setRowMsg(null); }}>Same person as…</button>}
                       {p.uid && unlinking !== p.id && <button className="btn" type="button" onClick={() => { setUnlinking(p.id); setRowMsg(null); }}>Disconnect account</button>}
                       {!p.uid && p.ratedMatches === 0 && membershipFor(s, p.clubId) && confirmDel !== p.id && (
                         <button className="btn danger icon" type="button" aria-label={`Delete ${p.name}`} onClick={() => { setConfirmDel(p.id); setRowMsg(null); }}>

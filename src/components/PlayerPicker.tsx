@@ -25,7 +25,7 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
   loading?: boolean; // the player list hasn't arrived: nobody can be "new" yet
   online: boolean;
   onChange: (playerId: string | null) => void;
-  onAdd: (name: string) => Promise<Player>;
+  onAdd?: (name: string) => Promise<Player>; // missing = only someone on the list can be picked
 }) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
@@ -54,10 +54,10 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
     onChange(id);
     setText(""); setOpen(false); setErr(null); setTakenName(null);
   };
-  const canAdd = Boolean(o.add && !o.add.error && online && !busy && !loading);
+  const canAdd = Boolean(onAdd && o.add && !o.add.error && online && !busy && !loading);
 
   const add = async () => {
-    if (!o.add || !canAdd) return;
+    if (!onAdd || !o.add || !canAdd) return;
     const name = o.add.name;
     setBusy(true); setErr(null); setTakenName(null);
     try {
@@ -108,7 +108,8 @@ export default function PlayerPicker({ inputId, label, value, players, others, o
           {o.similar.length > 0 && <div className="opthead label">Did you mean</div>}
           {o.similar.map(option)}
           {loading && <div className="opthead label">Loading the player list…</div>}
-          {o.add && !loading && (
+          {!onAdd && !loading && !o.matches.length && !o.similar.length && <div className="opthead label">No player by that name</div>}
+          {onAdd && o.add && !loading && (
             <button type="button" className="opt add" disabled={!canAdd} onPointerDown={keep} onMouseDown={keep} onClick={add}>
               <span>{busy ? "Adding…" : <>+ Add “{o.add.name}” as a new player</>}</span>
               {!busy && (o.add.error || !online) && (

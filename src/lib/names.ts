@@ -103,12 +103,24 @@ export function editDistance(a: string, b: string): number {
   return prev[b.length];
 }
 
-/** Close to the typed name: a spelling within 2 edits, or the same first and last word. */
+/** The same word, but for one letter in a longer one: Mohamed, Mohammed. */
+const sameWord = (a: string, b: string) => a === b || (Math.min(a.length, b.length) >= 4 && editDistance(a, b) <= 1);
+/** The same, or one is the other cut short: Shafy and Abdelshafy, Sharkawy and Elsharkawy. */
+const sameFamily = (a: string, b: string) => sameWord(a, b) || (Math.min(a.length, b.length) >= 4 && (a.endsWith(b) || b.endsWith(a)));
+
+/**
+ * Close to the typed name: a spelling within 2 edits; or the same first name with the same family name (or one cut short),
+ * with their nickname, or with only names added ("Mohamed Abdelshafy Ahmed").
+ */
 export function isSimilar(p: Player, key: string, typedWords: string[]): boolean {
   if (editDistance(p.nameKey, key) <= 2) return true;
   const words = wordKeys(p.name);
-  return typedWords.length >= 2 && words.length >= 2
-    && words[0] === typedWords[0] && words[words.length - 1] === typedWords[typedWords.length - 1];
+  if (typedWords.length < 2 || words.length < 2 || !sameWord(words[0], typedWords[0])) return false;
+  if (sameFamily(words[words.length - 1], typedWords[typedWords.length - 1])) return true;
+  const nick = nameKey(p.nickname ?? "");
+  if (nick.length > 2 && typedWords.includes(nick, 1)) return true;
+  const [few, many] = words.length <= typedWords.length ? [words, typedWords] : [typedWords, words];
+  return few.every((w) => many.some((m) => sameFamily(m, w)));
 }
 
 /** `limit` caps the matches: 6 in the picker, Infinity in a search of the whole list. */
@@ -133,6 +145,12 @@ export function pickerOptions(players: Player[], typed: string, limit = MAX_MATC
     .slice(0, MAX_SIMILAR);
 
   return { matches, similar, add: { name: tidyName(typed), error: checkName(typed) } };
+}
+
+/** Who a new full name could already be, to ask "Are you…?" before it's added. Nobody when the name itself is on the list. */
+export function mightBe(players: Player[], name: string): Player[] {
+  const o = pickerOptions(players, name);
+  return o.add ? [...o.matches, ...o.similar].slice(0, MAX_SIMILAR) : [];
 }
 
 /** The search box over a whole list (Players, a club's ranking): by any part of the name, best first, then by nickname. Everyone, as given, until something is typed. */

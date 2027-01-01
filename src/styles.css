@@ -253,6 +253,9 @@ p { text-wrap: pretty; max-width: 65ch; }
 }
 .confirm > span:first-child { flex: 1 1 100%; }
 .confirm .btn.danger { background: var(--danger); color: var(--chip-ink); }
+.confirm.same > ul, .confirm.same > p, .confirm.same > .banner { flex: 1 1 100%; }
+.confirm.same > ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; overflow-wrap: anywhere; }
+.said { scroll-margin: calc(var(--bar) + 12px) 0 12px; }
 .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; line-height: 1.35; padding: 3px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .pill.good { background: var(--good-soft); color: var(--good-ink); }
 .pill .icon { width: 12px; height: 12px; stroke-width: 3; }
@@ -755,7 +758,7 @@ details .ask-list { color: var(--fg); }
 .rows { margin: 0 -16px -16px; }
 .prow { display: grid; gap: 8px; padding: 8px 8px 8px 16px; border-top: 1px solid var(--line); }
 .prow-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; line-height: 1.4; }
-.prow > form, .prow > .banner, .prow > .row { margin-right: 8px; }
+.prow > form, .prow > .banner, .prow > .row, .prow > .stack, .prow > .confirm { margin-right: 8px; }
 .prow .x[aria-expanded="true"] { background: var(--surface-2); color: var(--fg); }
 .admin-row { display: grid; gap: 4px; }
 .admin-row + .admin-row { padding-top: 12px; border-top: 1px solid var(--line); }

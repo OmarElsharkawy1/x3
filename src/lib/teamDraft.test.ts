@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dropFromDraft, getDraft, isUnsaved, putDraft, seatsKey } from "./teamDraft";
+import { dropFromDraft, getDraft, isUnsaved, putDraft, seatsKey, swapInDraft } from "./teamDraft";
 import { hasTeams } from "./nightPlayers";
 import type { Team } from "./types";
 
@@ -32,6 +32,17 @@ describe("teams not saved yet", () => {
     expect(getDraft("t1")!.base).toBe(seatsKey({}, 4));
     putDraft("t1", null);
     dropFromDraft("t1", "p1"); // nothing being edited
+    expect(getDraft("t1")).toBeNull();
+  });
+  it("follows a player whose two names became one", () => {
+    putDraft("t1", { seats: { A1: ["p1", "p3"], B1: [null, null] }, hints: {}, made: null, base });
+    swapInDraft("t1", "p1", "p9");
+    expect(getDraft("t1")!.seats).toEqual({ A1: ["p9", "p3"], B1: [null, null] });
+    expect(getDraft("t1")!.base).toBe(seatsKey({ A1: ["p9", "p2"] }, 4));
+    swapInDraft("t1", "p3", "p9"); // already in a box: once is enough
+    expect(getDraft("t1")!.seats).toEqual({ A1: ["p9", null], B1: [null, null] });
+    putDraft("t1", null);
+    swapInDraft("t1", "p1", "p9"); // nothing being edited
     expect(getDraft("t1")).toBeNull();
   });
 });

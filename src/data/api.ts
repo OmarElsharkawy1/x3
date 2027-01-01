@@ -237,6 +237,15 @@ export class PlayerOnTeamError extends Error {
   }
 }
 
+/** Two names can't become one player yet: why, and the night it's about. */
+export class MergeError extends Error {
+  /** played: the extra name has rated matches. teams: both are on a team that night. club: the night is another club's. */
+  constructor(public reason: "played" | "teams" | "club", public night = "", public date = "") {
+    super("Those names can't be merged yet.");
+    this.name = "MergeError";
+  }
+}
+
 /** One list for every club: a name is unique across all clubs. */
 const nameLock = (key: string) => doc(db, "playerNames", key);
 
@@ -359,6 +368,82 @@ export async function deletePlayer(p: Player): Promise<void> {
   batch.delete(privateOf(p.id));
   batch.delete(doc(db, "players", p.id));
   await batch.commit();
+}
+
+/**
+ * Two names that are one person become one player. `into` keeps their ID, matches and ranking, and gets the account, the
+ * side and male or female that came with it, whatever else they're missing, and every place on a night (list and Paid tick,
+ * team, request). Then `from` is deleted, which frees the name. Needs a connection: everything is read from the server.
+ * It's several writes: what stops it is checked before the first, and `from` goes last, so after an interruption doing it
+ * again finishes it. Returns the nights that changed.
+ */
+export async function mergePlayer(from: Pick<Player, "id">, into: Pick<Player, "id">, by: { uid: string; clubId: string; clubIds: string[] }): Promise<string[]> {
+  const fresh = async (id: string) => ({ id, ...(await getDocFromServer(doc(db, "players", id))).data() }) as Player;
+  const [a, b, privA, privB, nights, teams] = await fromServer(Promise.all([
+    fresh(from.id), fresh(into.id), getDocFromServer(privateOf(from.id)), getDocFromServer(privateOf(into.id)),
+    getDocsFromServer(collection(db, "tournaments")),
+    getDocsFromServer(query(collectionGroup(db, "teams"), where("playerIds", "array-contains-any", [from.id, into.id]))),
+  ]));
+  if (!a.nameKey || !b.nameKey) throw new Error("One of the names isn't on the list any more.");
+  if (a.ratedMatches > 0) throw new MergeError("played");
+  if (a.uid && b.uid) throw new PlayerHasAccountError(b.id);
+
+  // Every night `from` is on, and what `into` already has there.
+  const rows = (await fromServer(Promise.all(nights.docs.map(async (d) => {
+    const t = { id: d.id, ...d.data() } as Tournament;
+    const mine = by.clubIds.includes(t.clubId);
+    // Requests are only for the night's own organizers.
+    const [entry, request] = await Promise.all([getDocFromServer(entryRef(t.id, a.id)), mine ? getDocFromServer(applicationRef(t.id, a.id)) : null]);
+    const seats = teams.docs.filter((x) => x.ref.parent.parent!.id === t.id).map((x) => ({ ref: x.ref, ids: x.data().playerIds as string[] }));
+    return { t, mine, entry, request, on: seats.filter((x) => x.ids.includes(a.id)), both: seats.some((x) => x.ids.includes(b.id)) };
+  })))).filter((r) => r.entry.exists() || r.request?.exists() || r.on.length);
+  for (const { t, mine, on, both } of rows) {
+    if (!mine) throw new MergeError("club", t.name, t.date);
+    if (on.length && both) throw new MergeError("teams", t.name, t.date);
+  }
+
+  // What they said about themselves when they signed up goes first; otherwise what the real player has stays.
+  const pick = <T>(theirs: T | undefined, ours: T | undefined) => (a.uid ? theirs ?? ours : ours ?? theirs);
+  const details = { side: pick(a.side, b.side), nickname: b.nickname ?? a.nickname };
+  const gender = pick<Gender>(privA.data()?.gender, privB.data()?.gender);
+  const first = writeBatch(db);
+  first.update(doc(db, "players", b.id), { editedInClub: by.clubId, ...(details.side && { side: details.side }), ...(details.nickname && { nickname: details.nickname }) });
+  if (gender) first.set(privateOf(b.id), { gender });
+  await first.commit();
+
+  if (a.uid) {
+    const batch = writeBatch(db);
+    batch.update(accountRef(a.uid), { playerId: b.id, decidedBy: by.uid, decidedAt: serverTimestamp() });
+    batch.update(doc(db, "players", b.id), { uid: a.uid });
+    batch.update(doc(db, "players", a.id), { uid: null });
+    await batch.commit();
+  }
+
+  for (const { t, entry, request, on } of rows) {
+    const there = await fromServer(getDocFromServer(entryRef(t.id, b.id)));
+    const batch = writeBatch(db);
+    if (entry.exists()) {
+      const paid = entry.data().paid === true;
+      if (!there.exists()) {
+        batch.set(entryRef(t.id, b.id), { ...newEntry(t, by.uid), paid, addedAt: entry.data().addedAt ?? serverTimestamp() });
+        batch.delete(applicationRef(t.id, b.id));
+      } else if (paid && !there.data().paid) batch.update(entryRef(t.id, b.id), { paid, updatedBy: by.uid, updatedAt: serverTimestamp() });
+      batch.delete(entryRef(t.id, a.id));
+    }
+    if (request?.exists()) {
+      const d = request.data() as Application;
+      if (!entry.exists() && !there.exists()) batch.set(applicationRef(t.id, b.id), { ...application(t, d.uid, d.status), askedAt: d.askedAt });
+      batch.delete(applicationRef(t.id, a.id));
+    }
+    on.forEach((x) => batch.update(x.ref, { playerIds: x.ids.map((id) => (id === a.id ? b.id : id)) }));
+    if (on.length) {
+      batch.update(doc(db, "tournaments", t.id), { updatedAt: serverTimestamp() });
+      markStale(batch, t);
+    }
+    await batch.commit();
+  }
+  await deletePlayer(a);
+  return rows.map((r) => r.t.id);
 }
 
 /* ---------- Player accounts (accounts/{uid}) ---------- */

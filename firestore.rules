@@ -89,7 +89,11 @@ service cloud.firestore {
           (request.resource.data.status == "refused" && changes().hasOnly(["status", "decidedBy", "decidedAt"]))
           || (request.resource.data.status == "approved"
               && changes().hasOnly(["status", "playerId", "name", "gender", "side", "decidedBy", "decidedAt"])
-              && playerAfter(request.resource.data.playerId).uid == uid)));
+              && playerAfter(request.resource.data.playerId).uid == uid)))
+        // Two names that are one person: an approved account moves to the other one, which had no account, and off the first.
+        || (isAnyAdmin() && resource.data.status == "approved" && changes().hasOnly(["playerId", "decidedBy", "decidedAt"])
+            && playerAfter(request.resource.data.playerId).uid == uid
+            && playerAfter(resource.data.playerId).uid != uid);
       // An approved account goes only together with its link.
       allow delete: if (mine() && resource.data.status != "approved")
         || (isAnyAdmin() && (resource.data.status != "approved" || playerAfter(resource.data.playerId).uid != uid));
@@ -208,8 +212,8 @@ service cloud.firestore {
       // rating any more, so an app that hasn't updated has its Finalize refused as a whole.
       // A rename, a nickname or a side: an admin of the club that added the player, or of the club the
       // edit names, changing only those.
-      // An account: any club's admin links one to a player who has none, or takes it off, together with
-      // the account's own record. The player themselves changes only their side.
+      // An account: any club's admin links one to a player who has none, or takes it off (gone, or moved to
+      // the player they really are), together with the account's own record. The player themselves changes only their side.
       allow update: if (isAnyAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["ratings", "ratedMatches"])
           && request.resource.data.ratings is map
@@ -224,7 +228,8 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["uid", "side"]) && validSide(request.resource.data)
         && ((resource.data.get("uid", null) == null && accountIs(request.resource.data.uid, playerId))
             || (request.resource.data.uid == null
-                && !existsAfter(/databases/$(database)/documents/accounts/$(resource.data.uid))))
+                && (!existsAfter(/databases/$(database)/documents/accounts/$(resource.data.uid))
+                    || getAfter(/databases/$(database)/documents/accounts/$(resource.data.uid)).data.playerId != playerId)))
         || signedIn() && resource.data.get("uid", null) == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["side"]) && validSide(request.resource.data);
       // Not while someone's account is this player.
@@ -328,9 +333,10 @@ service cloud.firestore {
                 || (d.status == "left" && onList() && !onListAfter()));
         }
         allow read: if isAdmin(tournamentClub(tid)) || linkedTo(playerId);
-        // An organizer approving an account keeps the place in the queue it asked for.
+        // An organizer approving an account keeps the place in the queue it asked for; merging two names keeps the
+        // request as it was, a no or a place given up included.
         allow create: if byPlayer()
-          || (nightAdmin() && shaped(request.resource.data) && request.resource.data.status == "applied"
+          || (nightAdmin() && shaped(request.resource.data) && request.resource.data.status in ["applied", "declined", "left"]
               && request.resource.data.askedAt is timestamp && playerAfter(playerId).uid == request.resource.data.uid);
         // Asking again after leaving. Someone declined can't.
         allow update: if (resource.data.status == "left" && byPlayer())

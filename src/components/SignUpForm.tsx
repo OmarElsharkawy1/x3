@@ -3,6 +3,7 @@ import type { User } from "firebase/auth";
 import { askForAccount } from "../data/api";
 import { useAllPlayers, useOnline } from "../data/hooks";
 import type { Account, Gender, Side } from "../lib/types";
+import { mightBe } from "../lib/names";
 import { isNew, newPlayer, withNew } from "../lib/newPlayer";
 import { GenderChoice, SideChoice } from "./Choice";
 import PlayerPicker from "./PlayerPicker";
@@ -21,7 +22,10 @@ export default function SignUpForm({ user, account, tid, submit, onSent, onError
   const [gender, setGender] = useState<Gender | null>(account?.gender ?? null);
   const [side, setSide] = useState<Side | null>(account?.side ?? null);
   const [tried, setTried] = useState(false);
-  const missing = [!who.id && !who.name && "your name", !gender && "male or female", !side && "the side you play"].filter(Boolean);
+  // A new name close to one on the list is often the same person: they'd lose their matches, and be on it twice.
+  const [isNewName, setIsNewName] = useState<string | null>(null); // the name they said really is new
+  const maybe = who.name && who.name !== isNewName ? mightBe((players ?? []).filter((p) => !p.uid || p.uid === user.uid), who.name) : [];
+  const missing = [!who.id && !who.name && "your name", maybe.length > 0 && "whether you're already on the list", !gender && "male or female", !side && "the side you play"].filter(Boolean);
 
   const send = () => {
     setTried(true);
@@ -43,6 +47,11 @@ export default function SignUpForm({ user, account, tid, submit, onSent, onError
           onChange={(id) => { if (!isNew(id)) setWho({ id, name: null }); }}
           onAdd={async (name) => { const p = await newPlayer(name); setWho({ id: null, name: p.name }); return p; }} />
         {!who.id && !who.name && <div className="muted small">Played with us before? Pick your name, and your matches and ranking come with it.</div>}
+        {maybe.length > 0 && <div className="confirm">
+          <span>{maybe.length === 1 ? <>Are you <b>{maybe[0].name}</b>?</> : "Are you one of these?"} Your matches and ranking come with the name.</span>
+          {maybe.map((p) => <button key={p.id} type="button" className="btn" onClick={() => setWho({ id: p.id, name: null })}>{maybe.length === 1 ? "Yes, that's me" : p.name}</button>)}
+          <button type="button" className="btn" onClick={() => setIsNewName(who.name)}>No, I'm new</button>
+        </div>}
       </div>
       <GenderChoice value={gender} onChange={setGender} />
       <SideChoice value={side} onChange={setSide} />

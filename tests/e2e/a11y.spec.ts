@@ -98,6 +98,13 @@ for (const theme of ["light", "dark"] as const) {
     await page.getByRole("button", { name: "Edit Adam Nabil" }).click();
     await page.getByRole("button", { name: "Edit details" }).click();
     await check("player forms");
+    await page.getByRole("button", { name: "Edit Basel Nabil" }).click();
+    await page.getByRole("button", { name: "Same person as…" }).click();
+    await page.getByLabel("Their other name").fill("nabil");
+    await check("two names: who is it");
+    await page.locator(".opts").getByRole("button", { name: "Dina Nabil" }).click();
+    await page.getByRole("button", { name: "Merge them" }).waitFor();
+    await check("two names: merge them?");
     await page.locator(".acct button").first().click();
     await check("account menu");
     await seedNight("n3", { date: "2026-12-26", onList: 3 });

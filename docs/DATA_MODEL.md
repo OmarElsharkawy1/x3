@@ -68,6 +68,8 @@ accounts/{uid}                      a player who signed up · read: themselves +
   · the person creates it, and may change or delete it until it's approved; any club's admin approves or refuses
   · approving links both ways in one batch (accounts/{uid}.playerId and players/{id}.uid); a new name also makes
     the player and its name lock. Disconnecting deletes the account and sets the player's uid to null
+  · merging two names that are one person moves playerId (and the uid) to the player who stays; the other player, their
+    name lock and playerPrivate are deleted, and their entries, applications and team seats move to the player who stays
   · it never makes anyone an admin
 
 playerPrivate/{playerId}            read: any club's admins + the linked player

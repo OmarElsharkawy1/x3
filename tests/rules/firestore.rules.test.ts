@@ -31,7 +31,7 @@ import {
   writeBatch,
   type Firestore,
 } from "firebase/firestore";
-import type { Account, Match, Team, Tournament } from "../../src/lib/types";
+import type { Account, Match, Player, Team, Tournament } from "../../src/lib/types";
 import { CUP_SEATS } from "../../src/lib/cup";
 import { replay, type Ratings, type Standing } from "../../src/lib/rating";
 
@@ -1782,5 +1782,177 @@ describe("registering for a night", () => {
     await assertSucceeds(api.saveTeamPlayers(t, { A1: [p1.id] }, { clubId, uid: OMAR.uid, ids: [p1.id] }));
     expect(await count(`tournaments/${tid}/applications`)).toBe(0);
     expect(await count(`tournaments/${tid}/entries`)).toBe(1);
+  });
+});
+
+describe("two names, one person", () => {
+  /** Karim Saleh has played; Ali signed up as the new name "Karim A. Saleh" and was approved. A night open for registration. */
+  async function doubled() {
+    const clubId = await startClub(OMAR);
+    const real = await api.addPlayer(clubId, OMAR.uid, "Karim Saleh");
+    const mate = await api.addPlayer(clubId, OMAR.uid, "Tarek Fahmy");
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore() as unknown as Firestore, "players", real.id), { ratedMatches: 8, ratings: { [clubId]: { rating: 936.5, ratedMatches: 8 } } });
+    });
+    as(ALI);
+    await api.askForAccount(user(ALI), { playerId: null, name: "Karim A. Saleh", gender: "m", side: "both", tid: null });
+    const a = { id: ALI.uid, ...(await peek(`accounts/${ALI.uid}`)) } as Account;
+    as(OMAR);
+    const extraId = await api.approveAccount(a, { uid: OMAR.uid, clubId });
+    const night = async (name: string, date = "2027-01-02") => {
+      const t = await loadTournament(as(OMAR), await api.createTournament(clubId, OMAR.uid, { ...newTournament(4), name, date }));
+      await api.setRegistration(t, true);
+      return t;
+    };
+    const by = { uid: OMAR.uid, clubId, clubIds: [clubId] };
+    return { clubId, mate, night, by, real: await player(real.id), extra: await player(extraId) };
+  }
+  const player = async (id: string) => ({ id, ...(await peek(`players/${id}`)) }) as Player;
+  const listed = (t: Tournament, p: Player) => peek(`tournaments/${t.id}/entries/${p.id}`);
+  const request = (t: Tournament, p: Player) => peek(`tournaments/${t.id}/applications/${p.id}`);
+
+  it("the account, side and places move to the real player, who keeps their ranking; the extra name is gone", async () => {
+    const { clubId, mate, night, by, real, extra } = await doubled();
+    const [paid, asked, both, old] = [await night("Paid"), await night("Asked"), await night("Both"), await night("Nothing")];
+    await api.saveTeamPlayers(paid, { A1: [extra.id, mate.id] }, { clubId, uid: OMAR.uid, ids: [extra.id, mate.id] });
+    await api.setEntryPaid(paid, extra.id, true, OMAR.uid);
+    as(ALI);
+    await api.applyToNight(asked, extra.id, ALI.uid);
+    const askedAt = (await request(asked, extra)).askedAt.toMillis();
+    as(OMAR);
+    await api.addEntry(both, real.id, OMAR.uid);
+    await api.addEntry(both, extra.id, OMAR.uid);
+    await api.setEntryPaid(both, extra.id, true, OMAR.uid);
+
+    expect((await api.mergePlayer(extra, real, by)).sort()).toEqual([paid.id, asked.id, both.id].sort());
+
+    expect(await peek(`accounts/${ALI.uid}`)).toMatchObject({ status: "approved", playerId: real.id, email: ALI.email });
+    expect(await player(real.id)).toMatchObject({ name: "Karim Saleh", uid: ALI.uid, side: "both", ratedMatches: 8, ratings: { [clubId]: { rating: 936.5 } } });
+    expect(await peek(`playerPrivate/${real.id}`)).toEqual({ gender: "m" });
+    for (const path of [`players/${extra.id}`, `playerPrivate/${extra.id}`, `playerNames/${extra.nameKey}`]) expect(await peek(path)).toBeUndefined();
+    expect(await listed(paid, real)).toMatchObject({ paid: true, tid: paid.id, clubId });
+    expect((await peek<Team>(`tournaments/${paid.id}/teams/A1`))!.playerIds).toEqual([real.id, mate.id]);
+    expect(await count(`tournaments/${paid.id}/entries`)).toBe(2);
+    const moved = await request(asked, real);
+    expect(moved).toMatchObject({ status: "applied", uid: ALI.uid });
+    expect(moved.askedAt.toMillis()).toBe(askedAt); // the same place in the queue
+    expect(await count(`tournaments/${asked.id}/applications`)).toBe(1);
+    expect(await listed(both, real)).toMatchObject({ paid: true }); // on it twice, paid once: that's paid
+    expect(await count(`tournaments/${both.id}/entries`)).toBe(1);
+    expect(await count(`tournaments/${old.id}/entries`)).toBe(0);
+    // The player's own phone: they're the real player now.
+    as(ALI);
+    await assertSucceeds(api.saveDetails(real.id, { side: "left" }));
+    await assertSucceeds(api.takeBackApplication(asked, real.id));
+    // And the name can be used again.
+    as(OMAR);
+    await assertSucceeds(api.addPlayer(clubId, OMAR.uid, "Karim A. Saleh"));
+  });
+
+  it("someone declined for a night, or who gave up their place, stays so", async () => {
+    const { night, by, real, extra } = await doubled();
+    const [no, left] = [await night("No"), await night("Left")];
+    as(ALI);
+    await api.applyToNight(no, extra.id, ALI.uid);
+    as(OMAR);
+    await api.declineApplication(no, extra.id, OMAR.uid);
+    await api.addEntry(left, extra.id, OMAR.uid);
+    as(ALI);
+    await api.leaveNight(left, extra.id, ALI.uid);
+    as(OMAR);
+    await api.mergePlayer(extra, real, by);
+    expect(await request(no, real)).toMatchObject({ status: "declined" });
+    expect(await request(left, real)).toMatchObject({ status: "left" });
+    as(ALI);
+    await assertFails(api.applyToNight(no, real.id, ALI.uid));
+    await assertSucceeds(api.applyToNight(left, real.id, ALI.uid));
+  });
+
+  it("two names nobody has an account for: what the real one is missing is filled in, and nothing else changes", async () => {
+    const { clubId, by, mate } = await doubled();
+    const extra = await api.addPlayer(clubId, OMAR.uid, "Tarek Fahmi");
+    await api.renamePlayer(extra, extra.name, clubId, "Fahmi", { side: "left", gender: "m" });
+    await api.renamePlayer(mate, mate.name, clubId, "", { side: "right", gender: null });
+    await api.mergePlayer(await player(extra.id), await player(mate.id), by);
+    expect(await player(mate.id)).toMatchObject({ uid: null, side: "right", nickname: "Fahmi" });
+    expect(await peek(`playerPrivate/${mate.id}`)).toEqual({ gender: "m" });
+    expect(await peek(`players/${extra.id}`)).toBeUndefined();
+  });
+
+  it("interrupted part-way, doing it again finishes it", async () => {
+    const { night, by, real, extra } = await doubled();
+    const [n1, n2] = [await night("One"), await night("Two")];
+    await api.addEntry(n1, extra.id, OMAR.uid);
+    await api.addEntry(n2, extra.id, OMAR.uid);
+    // The account has moved and one night is done; the other, and the extra name, aren't.
+    const db = as(OMAR);
+    const b = writeBatch(db);
+    b.update(doc(db, "accounts", ALI.uid), { playerId: real.id });
+    b.update(doc(db, "players", real.id), { uid: ALI.uid });
+    b.update(doc(db, "players", extra.id), { uid: null });
+    await b.commit();
+    await api.addEntry(n1, real.id, OMAR.uid);
+    await api.removeEntry(n1, extra.id, []);
+    await assertSucceeds(api.mergePlayer(await player(extra.id), await player(real.id), by));
+    for (const t of [n1, n2]) { expect(await listed(t, real)).toBeTruthy(); expect(await listed(t, extra)).toBeUndefined(); }
+    expect(await peek(`players/${extra.id}`)).toBeUndefined();
+  });
+
+  it("changes nothing when it can't be done: both on a team, another club's night, or both have played or have accounts", async () => {
+    const { clubId, mate, night, by, real, extra } = await doubled();
+    const t = await night("Friday");
+    await api.saveTeamPlayers(t, { A1: [extra.id, mate.id], A2: [real.id] }, { clubId, uid: OMAR.uid, ids: [extra.id, mate.id, real.id] });
+    const still = async () => {
+      expect(await peek(`accounts/${ALI.uid}`)).toMatchObject({ playerId: extra.id });
+      expect(await player(extra.id)).toMatchObject({ uid: ALI.uid });
+      expect((await player(real.id)).uid).toBeNull();
+    };
+    await expect(api.mergePlayer(extra, real, by)).rejects.toMatchObject({ name: "MergeError", reason: "teams", night: "Friday" });
+    await still();
+    await api.removeEntry(t, real.id, [{ id: "A2", playerIds: [real.id] } as Team]);
+    const other = await startClub(SARA, "SH-Padel");
+    const theirs = await loadTournament(as(SARA), await api.createTournament(other, SARA.uid, { ...newTournament(4), name: "SH Night" }));
+    await api.addEntry(theirs, extra.id, SARA.uid);
+    as(OMAR);
+    await expect(api.mergePlayer(extra, real, by)).rejects.toMatchObject({ name: "MergeError", reason: "club", night: "SH Night" });
+    await still();
+    await expect(api.mergePlayer(real, extra, by)).rejects.toMatchObject({ name: "MergeError", reason: "played" });
+    await still();
+    as(EVE);
+    await api.askForAccount(user(EVE), { playerId: real.id, name: null, gender: "f", side: "left", tid: null });
+    as(OMAR);
+    await api.approveAccount({ id: EVE.uid, ...(await peek(`accounts/${EVE.uid}`)) } as Account, { uid: OMAR.uid, clubId });
+    await expect(api.mergePlayer(extra, real, by)).rejects.toMatchObject({ name: "PlayerHasAccountError" });
+    expect(await peek(`accounts/${ALI.uid}`)).toMatchObject({ playerId: extra.id });
+  });
+
+  it("a team changed on a finalized night asks for the rankings to be worked out again", async () => {
+    const { mate, night, by, real, extra, clubId } = await doubled();
+    const t = await night("Done");
+    await api.saveTeamPlayers(t, { A1: [extra.id, mate.id] }, { clubId, uid: OMAR.uid, ids: [extra.id, mate.id] });
+    await env.withSecurityRulesDisabled(async (ctx) => { await updateDoc(doc(ctx.firestore() as unknown as Firestore, "tournaments", t.id), { finalizedAt: serverTimestamp() }); });
+    await api.mergePlayer(extra, real, by);
+    expect(await peek("ratings/state")).toMatchObject({ stale: { [t.id]: "2027-01-02" } });
+  });
+
+  it("the database refuses a half-moved account, and anyone but an organizer moving one", async () => {
+    const { real, extra, clubId } = await doubled();
+    const move = (db: Firestore, o: { from?: boolean; into?: boolean; account?: Record<string, unknown> } = {}) => {
+      const b = writeBatch(db);
+      b.update(doc(db, "accounts", ALI.uid), { playerId: real.id, ...o.account });
+      if (o.into !== false) b.update(doc(db, "players", real.id), { uid: ALI.uid });
+      if (o.from !== false) b.update(doc(db, "players", extra.id), { uid: null });
+      return b.commit();
+    };
+    await assertFails(move(as(OMAR), { into: false }));
+    await assertFails(move(as(OMAR), { from: false })); // one account on two players
+    await assertFails(move(as(OMAR), { account: { email: "someone@else.com" } }));
+    await assertFails(move(as(ALI)));
+    await assertFails(move(as(EVE)));
+    await assertFails(updateDoc(doc(as(OMAR), "players", extra.id), { uid: null }));
+    await startClub(SARA, "SH-Padel"); // any club's organizer can, like approving
+    await assertSucceeds(move(as(SARA)));
+    await assertFails(api.deletePlayer(await player(extra.id))); // but only the club that added a name removes it
+    expect(clubId).toBeTruthy();
   });
 });

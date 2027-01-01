@@ -59,5 +59,15 @@ export function dropFromDraft(tid: string, playerId: string) {
   });
 }
 
+/** Two names turned out to be one person: teams being edited follow. In a box already, they're only there once. */
+export function swapInDraft(tid: string, from: string, into: string) {
+  const d = getDraft(tid);
+  if (!d) return;
+  const twice = Object.values(d.seats).flat().includes(into);
+  const now = (id: string | null) => (id === from ? (twice ? null : into) : id);
+  const saved = (JSON.parse(d.base) as [string, string[]][]).map(([seat, ids]) => [seat, ids.map((id) => (id === from ? into : id))] as const);
+  putDraft(tid, { ...d, seats: Object.fromEntries(Object.entries(d.seats).map(([seat, [a, b]]) => [seat, [now(a), now(b)]])), base: JSON.stringify(saved) });
+}
+
 const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 export const useTeamDraft = (tid: string): TeamDraft | null => useSyncExternalStore(subscribe, useCallback(() => getDraft(tid), [tid]));
