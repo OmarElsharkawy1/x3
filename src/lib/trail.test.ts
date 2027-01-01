@@ -8,6 +8,7 @@ describe("trail", () => {
     expect(parentOf("/rankings/c/X/")).toBe("/rankings");
     expect(parentOf("/rankings/c/X/p/P")).toBe("/rankings/c/X");
     expect(parentOf("/rankings/p/P")).toBe("/rankings");
+    expect(parentOf("/rankings/how")).toBe("/rankings");
   });
   it("recordTrail", () => {
     expect(recordTrail(["/", "/t/a", "/players"], 1, "/rankings/c/x")).toEqual(["/", "/rankings/c/x"]);

@@ -13,7 +13,7 @@ const tidy = (p: string) => (p.length > 1 && p.endsWith("/") ? p.slice(0, -1) : 
 export function parentOf(pathname: string): string {
   const p = tidy(pathname);
   if (/^\/rankings\/c\/[^/]+\/p\/[^/]+$/.test(p)) return p.replace(/\/p\/[^/]+$/, "");
-  if (/^\/rankings\/(c|p)\/[^/]+$/.test(p)) return "/rankings";
+  if (/^\/rankings\/((c|p)\/[^/]+|how)$/.test(p)) return "/rankings";
   return "/";
 }
 

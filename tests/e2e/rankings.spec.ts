@@ -46,6 +46,37 @@ test("the ranking shows what the last night changed, and marks you", async ({ pa
   await fitsWidth(page);
 });
 
+test("the info icon next to Share link opens how the rankings work, and Back returns", async ({ page, omar }) => {
+  expect(omar).toBeTruthy(); // the club; nobody is signed in on this phone
+  await seedRatings();
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto("/rankings/c/x3");
+  await page.locator(".rank-list").waitFor();
+  const info = page.locator(".hero").getByRole("link", { name: "How the rankings work" });
+  const [i, s] = [(await info.boundingBox())!, (await page.getByRole("button", { name: "Share link" }).boundingBox())!];
+  expect(Math.abs(i.y - s.y)).toBeLessThan(2); // side by side
+  expect(Math.min(i.width, i.height)).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Rankings");
+  expect((await page.getByRole("heading", { level: 1 }).boundingBox())!.height).toBeLessThan(40); // the title stays on one line
+  await fitsWidth(page);
+  await info.click();
+  await expect(page).toHaveURL("/rankings/how");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("How the rankings work");
+  await expect(page).toHaveTitle("How the rankings work · X3 Padel");
+  await expect(page.getByRole("row", { name: "Win 5–2" })).toHaveText("Win 5–271%+4.6+6.9");
+  await expect(page.getByRole("row", { name: "Lose 3–4" })).toHaveText("Lose 3–443%−4.6−6.9");
+  await expect(page.getByRole("row", { name: "Win 6–0" })).toHaveText("Win 6–0100%+16.0+24.0");
+  await fitsWidth(page);
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page).toHaveURL("/rankings/c/x3");
+  // Opened straight from a link: Back goes to the clubs, never out of the app.
+  await page.goto("about:blank");
+  await page.goto("/rankings/how");
+  await expect(page.getByText("Each club has its own ranking")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page).toHaveURL("/rankings");
+});
+
 test("a player's page adds up their matches and draws their rating", async ({ page, omar }) => {
   expect(omar).toBeTruthy();
   await seedRatings();

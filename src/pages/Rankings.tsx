@@ -5,7 +5,7 @@ import { UpLink } from "../nav";
 import { useSessionContext } from "../session";
 import { recalculate } from "../data/api";
 import { useAllPlayers, useClubNames, useLastNight, useOnline, useRatingsState } from "../data/hooks";
-import { NEW_BADGE_UNDER, START_RATING, clubRanking } from "../lib/rating";
+import { NEW_BADGE_UNDER, clubRanking } from "../lib/rating";
 import { useMe } from "../lib/me";
 import { searchPlayers } from "../lib/names";
 import { shareLink } from "../lib/shareLink";
@@ -90,7 +90,10 @@ export function ClubRankings() {
   return (
     <>
       <PageHead eyebrow={club.name} title="Rankings"
-        side={<button className="btn" onClick={() => shareLink(`${location.origin}/rankings/c/${club.id}`, `${club.name} rankings`, `${club.name} player rankings`, flash)}><Icon name="share" />Share link</button>}>
+        side={<div className="hero-btns">
+          <Link className="btn icon" to="/rankings/how" aria-label="How the rankings work" title="How the rankings work"><Icon name="info" /></Link>
+          <button className="btn" onClick={() => shareLink(`${location.origin}/rankings/c/${club.id}`, `${club.name} rankings`, `${club.name} player rankings`, flash)}><Icon name="share" />Share link</button>
+        </div>}>
         {clubs.length > 1 && (
           <nav className="clubs" aria-label="Clubs">
             {clubs.map((c) => c.id === clubId ? <span key={c.id} aria-current="true">{c.name}</span> : <Link key={c.id} replace to={`/rankings/c/${c.id}`}>{c.name}</Link>)}
@@ -125,14 +128,9 @@ export function ClubRankings() {
         </div>
       )}
       {shown.length > 0 && (
-        <div>
-          {lastNight && <p className="muted small">▲ and ▼ show the points won and lost on the last night, {nightDate(lastNight.date)}.</p>}
-          <details className="how">
-            <summary>How the ranking works<Icon name="down" size={18} /></summary>
-            <p>Everyone starts at {START_RATING} at each club, and only this club's nights count. After a night, an organizer finalizes it and the ratings move
-              by each team's share of the games, compared with what the ratings expected.</p>
-            <p>New means fewer than {NEW_BADGE_UNDER} rated matches here.</p>
-          </details>
+        <div className="muted small">
+          {lastNight && <p>▲ and ▼ show the points won and lost on the last night, {nightDate(lastNight.date)}.</p>}
+          <p>New means fewer than {NEW_BADGE_UNDER} rated matches here.</p>
         </div>
       )}
       {toast && <div className="toast" role="status">{toast}</div>}

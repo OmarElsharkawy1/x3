@@ -148,6 +148,9 @@ p { text-wrap: pretty; max-width: 65ch; }
 .eyebrow { font-size: 14px; font-weight: 600; color: var(--gold); overflow-wrap: anywhere; }
 .eyebrow a { display: inline-block; padding: 12px 0; margin: -12px 0; text-decoration: none; }
 .hero-meta { font-size: 14px; line-height: 1.45; color: var(--on-band-2); }
+/* Two buttons beside the title, or under it where both don't fit (a 320px phone). */
+.hero-btns { flex: none; display: flex; gap: 8px; }
+.hero-top:has(> .hero-btns) { flex-wrap: wrap; gap: 12px 8px; }
 .hero-side { flex: none; display: grid; justify-items: end; line-height: 1.2; }
 .hero-side b { font: 800 30px/1.1 var(--display); color: var(--gold); font-variant-numeric: tabular-nums; }
 .hero-side span { font-size: 14px; color: var(--on-band-2); white-space: nowrap; }
@@ -266,6 +269,29 @@ details.how summary { display: inline-flex; align-items: center; gap: 4px; min-h
 details.how summary::-webkit-details-marker { display: none; }
 details.how[open] summary .icon { transform: rotate(180deg); }
 details.how p + p { margin-top: 8px; }
+
+/* How the rankings work: numbered steps, each with its equation. */
+.guide { display: grid; gap: 32px; }
+.guide section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.guide h2 { font-size: 20px; }
+.guide h3 { font-size: 16px; }
+.guide .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.guide .steps > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; }
+.guide .step-no { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--gold); color: var(--gold-ink); font: 800 16px var(--display); }
+.guide .step { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr); padding-top: 6px; }
+.formula { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; border-radius: var(--r2); background: var(--surface-2); font-size: 14px; font-weight: 600; line-height: 1.35; }
+.formula .over { display: inline-grid; text-align: center; }
+.formula .over > span { padding: 0 4px 4px; }
+.formula .over > span + span { border-top: 1.5px solid currentColor; padding: 4px 4px 0; }
+.formula sup { font-size: 12px; line-height: 0; }
+.guide th, .guide td { text-align: right; padding: 8px 4px; }
+.guide th { vertical-align: bottom; }
+.guide tbody tr { border-top: 1px solid var(--line); }
+.guide th:first-child { text-align: left; }
+.guide tbody th { font-size: 14px; color: var(--fg); white-space: nowrap; }
+.guide .tablebox th:first-child { padding-left: 16px; }
+.guide .tablebox th:last-child, .guide .tablebox td:last-child { padding-right: 16px; }
+.guide .rule + .rule { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 
 .titem-main .pill { margin-top: 4px; }
 

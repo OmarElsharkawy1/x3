@@ -8,14 +8,12 @@ import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import PageHead from "../components/PageHead";
 import { useAllPlayers, useClubNames, usePlayerEvents } from "../data/hooks";
-import { clubRanking, clubStanding, mainClub } from "../lib/rating";
+import { clubRanking, clubStanding, mainClub, signed } from "../lib/rating";
 
 /** "A-r0-1" → "Group A", "F" → "Final", "SF1" / "QF2" as they are. */
 const matchName = (id: string) => (/^[A-D]-r/.test(id) ? `Group ${id[0]}` : id === "F" ? "Final" : id);
 const day = (date: string) =>
   new Date(date + "T12:00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
-/** +8.0, −6.1, 0.0 */
-const signed = (d: number) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toFixed(1)}`;
 
 /** /rankings/p/:playerId, from links shared before rankings were per club: their club with the most matches. */
 export function OldPlayerLink() {

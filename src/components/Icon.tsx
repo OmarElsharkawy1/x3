@@ -1,6 +1,6 @@
 /**
  * The app's icons: one 24px grid, 2px round strokes, in the text's own colour. They sit beside a label, never instead
- * of one (✕, ‹ and the zoom are the exceptions, and carry a name for screen readers).
+ * of one (✕, ‹, the zoom and "i" are the exceptions, and carry a name for screen readers).
  */
 const PATHS = {
   back: "M15 5l-7 7 7 7",
@@ -23,6 +23,7 @@ const PATHS = {
   zoomout: "M11 17.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM20 20l-4.4-4.4M8.5 11h5",
   person: "M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.6-3.9 3.6-6 7.5-6s6.9 2.1 7.5 6",
   alert: "M12 4 2.8 19.5h18.4L12 4ZM12 10v4M12 16.8h.01",
+  info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5.5M12 7.5h.01",
   refresh: "M20 11a8 8 0 0 0-14.2-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.2 4L20 15M20 20v-5h-5",
   signout: "M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9",
   sun: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM12 2.5v2M12 19.5v2M4.5 12h-2M21.5 12h-2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4",

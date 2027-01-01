@@ -14,6 +14,10 @@ export const kFor = (ratedMatches: number) => (ratedMatches < NEW_MATCHES ? K_NE
 /** Team 1's expected share of the games, from the two teams' ratings. */
 export const expected = (r1: number, r2: number) => 1 / (1 + 10 ** ((r2 - r1) / 400));
 export const round1 = (x: number) => Math.round(x * 10) / 10;
+/** What a match does to a player: K × (the share of the games they won − the share expected), to one decimal. */
+export const ratingChange = (k: number, share: number, exp: number) => round1(k * (share - exp));
+/** +8.0, −6.1, 0.0 */
+export const signed = (d: number) => `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d).toFixed(1)}`;
 
 /**
  * The games a match is rated on. A knockout level on games counts its tiebreak as one extra
@@ -150,7 +154,7 @@ export function replay(input: { from: string; nights: Night[]; existing: StoredE
         const share = side === 0 ? s1 : 1 - s1, exp = side === 0 ? e1 : 1 - e1;
         const [gf, ga] = side === 0 ? [g.g1, g.g2] : [g.g2, g.g1];
         players.forEach((pid, i) => {
-          const p = get(t.clubId, pid), k = kFor(p.ratedMatches), delta = round1(k * (share - exp));
+          const p = get(t.clubId, pid), k = kFor(p.ratedMatches), delta = ratingChange(k, share, exp);
           made.push({
             playerId: pid, tid: t.id, clubId: t.clubId, matchId: m.id, date: t.date, key: matchKey(t, m),
             before: p.rating, after: round1(p.rating + delta), delta, nBefore: p.ratedMatches,

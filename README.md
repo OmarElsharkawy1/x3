@@ -5,7 +5,7 @@ A web app for running friendly padel tournaments: 8 or 10 teams in two groups, o
 - **Admins** sign in with Google, fill the night's list (or paste it from WhatsApp), make balanced teams, and log scores.
 - **Anyone with a tournament link** (`/t/<id>`) watches scores live, read-only, with no account, and can pick their name to see their own matches.
 - **Players** can sign in too: they say who they are once, an organizer approves it, and then they ask to join a night from its link. An organizer confirms everyone.
-- **Rankings** (`/rankings`) are public: one per club, updated when an admin finalizes a night.
+- **Rankings** (`/rankings`) are public: one per club, updated when an admin finalizes a night. The ⓘ on a club's ranking explains how the ratings are worked out (`/rankings/how`).
 - Installable on Android and iPhone (Add to Home Screen). Data lives in Firestore, so it never disappears when a phone clears its storage. Scores entered offline sync when the connection returns.
 
 Stack: React 19 + TypeScript + Vite, Firebase (Auth, Firestore, Hosting), `vite-plugin-pwa`. Runs on Firebase's free Spark plan: no Cloud Functions or Storage.

@@ -47,7 +47,7 @@ for (const theme of ["light", "dark"] as const) {
     for (const [name, path, ready] of [
       ["matches", "/t/n1", ".champ"], ["standings", "/t/n1#standings", ".tablebox"], ["teams", "/t/n1#teams", ".np-list"], ["money", "/t/n1#money", ".money-grid"],
       ["tiebreak", "/t/n2", ".tb"], ["new", "/new", "#tName"], ["players", "/players", "text=Adam Nabil"], ["admins", "/admins", "text=omar@example.com"], ["finances", "/finances", "h1"],
-      ["rankings", "/rankings", "text=SH-Padel"], ["club ranking", "/rankings/c/x3", ".rank-list"], ["player", "/rankings/c/x3/p/p1", "h1"],
+      ["rankings", "/rankings", "text=SH-Padel"], ["club ranking", "/rankings/c/x3", ".rank-list"], ["how the rankings work", "/rankings/how", "text=Good to know"], ["player", "/rankings/c/x3/p/p1", "h1"],
     ]) {
       await page.goto("about:blank");
       await page.goto(path);

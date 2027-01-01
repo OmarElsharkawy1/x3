@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clubRanking, clubStanding, eventId, expected, finalizeCheck, kFor, mainClub, nightKey, ratedGames, replay, type Night, type StoredEvent } from "./rating";
+import { clubRanking, clubStanding, eventId, expected, finalizeCheck, kFor, mainClub, nightKey, ratedGames, ratingChange, replay, type Night, type StoredEvent } from "./rating";
 import type { Match, Player, Team, Tournament } from "./types";
 
 const night = (id: string, date: string, startTime = "21:00", finalized = true, clubId = "c"): Tournament => ({
@@ -35,6 +35,18 @@ describe("rating math", () => {
   it("sorts nights by date, start time, then id", () => {
     expect(nightKey(night("t1", "2026-12-10"))).toBe("2026-12-10T21:00~t1");
     expect(eventId("t1", "A-r0-0")).toBe("t1_A-r0-0");
+  });
+});
+
+describe("ratingChange", () => {
+  it("is K × (the share won − the share expected), to one decimal", () => {
+    const e = expected(1020, 970); // the guide's example: 1040 and 1000 against 980 and 960
+    expect([5 / 7, 4 / 7, 3 / 7].map((s) => ratingChange(32, s, e) + 0)).toEqual([4.6, 0, -4.6]);
+    expect([5 / 7, 4 / 7, 3 / 7].map((s) => ratingChange(48, s, e) + 0)).toEqual([6.9, 0, -6.9]);
+  });
+  it("is what a replayed match moves a player by", () => {
+    const { events } = replay({ from: "2026-01-01", nights: [{ t: night("n", "2026-01-02"), teams, matches: [match("m", "A1", "A2", 5, 2, 0)] }], existing: [], players: {} });
+    expect(events.find((x) => x.playerId === "p1")!.delta).toBe(ratingChange(48, 5 / 7, 0.5));
   });
 });
 
