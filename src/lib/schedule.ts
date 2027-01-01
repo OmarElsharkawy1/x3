@@ -97,6 +97,12 @@ export function restingSlot(n: TeamsPerGroup, round: number): number | null {
 /** Today's date in Cairo, "2026-12-24". */
 export const cairoToday = (now = new Date()) => now.toLocaleDateString("en-CA", { timeZone: "Africa/Cairo" });
 
+/** The year to write beside a day and month, when they could be mistaken for a closer one's: another year, over 6 months away. */
+export function yearToShow(date: string, today = cairoToday()): string | null {
+  const days = Math.abs(Date.parse(date) - Date.parse(today)) / 86_400_000;
+  return date.slice(0, 4) !== today.slice(0, 4) && days > 183 ? date.slice(0, 4) : null;
+}
+
 /** "Thursday 24 December". */
 export const nightDate = (date: string) =>
   new Date(`${date}T12:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });

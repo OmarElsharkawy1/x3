@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildCupMatches } from "./cup";
-import { currentSlot, isOn, liveSlot, minutesInto, myNight, resolveMatches, whenNext } from "./night";
-import { buildMatches } from "./schedule";
+import { currentSlot, isOn, isOver, liveSlot, minutesInto, myNight, resolveMatches, whenNext } from "./night";
+import { buildMatches, yearToShow } from "./schedule";
 import type { Match, Team, Tournament } from "./types";
 
 const T: Tournament = { id: "t", clubId: "c", name: "N", date: "2026-12-24", startTime: "21:00", matchMinutes: 20, courts: 4,
@@ -135,6 +135,27 @@ describe("whether tonight's night is on, from the clock alone (Home doesn't read
   });
 });
 
+describe("whether the night is over", () => {
+  const over = (s: string, t: Tournament = T) => isOver(t, cairo(s)); // planned to end 22:40
+  it("isn't before it, while it's played, or while it runs late past midnight", () => {
+    expect(over("2026-12-20T12:00")).toBe(false);
+    expect(over("2026-12-24T22:00")).toBe(false);
+    expect(over("2026-12-25T01:30")).toBe(false);
+  });
+  it("is once it's finalized, whatever the time", () => {
+    expect(over("2026-12-24T22:45", { ...T, finalizedAt: 1 as any })).toBe(true);
+  });
+  it("is 3 hours after its planned end when nobody finalized it", () => {
+    expect(over("2026-12-25T01:41")).toBe(true);
+    expect(over("2026-12-24T21:30", { ...T, startTime: "16:00" })).toBe(true); // an afternoon one doesn't wait for the night
+  });
+  it("is at 5 AM at the latest", () => {
+    const long: Tournament = { ...T, format: "cup12", teamsPerGroup: 3, matchMinutes: 60 }; // planned to end at 3 AM
+    expect(over("2026-12-25T04:59", long)).toBe(false);
+    expect(over("2026-12-25T05:01", long)).toBe(true);
+  });
+});
+
 describe("when a player's next match is", () => {
   const when = (scores: Record<string, [number, number]>, slot: number, clock: string, base = buildMatches(T), t = T) => whenNext(t, night(scores, base), slot, cairo(clock));
   it("is on now when its round is", () => expect(when(round(0), 1, "2026-12-24T21:25")).toEqual({ now: true, after: null, late: false }));
@@ -151,5 +172,16 @@ describe("when a player's next match is", () => {
     expect(when({ ...round(0), ...round(1) }, 3, "2026-12-24T21:45").after).toBe("Round 3");
     const cup = { ...T, format: "cup12" as const, teamsPerGroup: 3 as const };
     expect(whenNext(cup, buildCupMatches(), 4, cairo("2026-12-24T21:05")).after).toBe("the quarter-finals");
+  });
+});
+
+describe("the year beside a night's date", () => {
+  it("isn't shown for last week's night in a new year, or anything this year", () => {
+    expect(yearToShow("2026-12-26", "2027-01-01")).toBeNull();
+    expect(yearToShow("2027-01-02", "2026-12-30")).toBeNull();
+    expect(yearToShow("2027-01-09", "2027-12-20")).toBeNull();
+  });
+  it("is once the same day and month comes round again", () => {
+    expect(yearToShow("2026-01-10", "2027-01-01")).toBe("2026");
   });
 });

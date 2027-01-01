@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { saveDetails, signOut, withdrawAccount } from "../data/api";
 import { useComingNights, useMyNights, useOne, useOnline } from "../data/hooks";
+import { isOver } from "../lib/night";
 import { mainClub } from "../lib/rating";
 import { GENDER_NAMES, isOpen, SIDE_NAMES } from "../lib/signup";
 import type { Account, Gender, Player } from "../lib/types";
@@ -88,6 +89,7 @@ function Mine({ playerId }: { playerId: string }) {
   const club = player && mainClub(player);
   const save = (o: Parameters<typeof saveDetails>[1]) => { setErr(false); saveDetails(playerId, o).catch((e) => { console.error(e); setErr(true); }); };
   const mine = nights?.flatMap(({ t, entry, application }) => {
+    if (isOver(t, now)) return [];
     const note = entry ? (entry.paid ? "You're on the list, and you've paid" : "You're on the list")
       : application?.status === "applied" ? "You asked to join"
       : isOpen(t, [], now) ? (application?.status === "declined" ? "No place this night" : "Open to join") : null;

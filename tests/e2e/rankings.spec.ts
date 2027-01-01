@@ -61,6 +61,31 @@ test("a player's page adds up their matches and draws their rating", async ({ pa
   await fitsWidth(page);
 });
 
+test("a night that's over leaves Tonight: once it's finalized, or 3 hours after its planned end", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  const names = (title: string) => page.getByRole("region", { name: title }).locator("h3");
+  const at = async (clock: string) => { await page.clock.setFixedTime(new Date(`${clock}:00+02:00`)); await page.reload(); };
+  await seedNight("ny", { name: "New Year", date: "2026-12-31", teams: true }); // 21:00, planned to end 22:40
+  await seedNight("sat", { name: "Saturday", date: "2027-01-02" });
+  await seedNight("dec", { name: "December", date: "2026-12-26", startTime: "16:00" });
+  await seedNight("old", { name: "Last January", date: "2026-01-10", startTime: "16:00" });
+  await page.clock.setFixedTime(new Date("2027-01-01T00:30:00+02:00"));
+  await signIn(page);
+  await expect(names("Tonight")).toHaveText(["New Year"]); // running late, past midnight
+  await patch("tournaments/ny", { finalizedAt: 1 });
+  await expect(names("Past nights")).toHaveText(["New Year", "December", "Last January"]); // by itself, as it's finalized
+  await expect(names("Tonight")).toHaveCount(0);
+  await expect(names("Coming up")).toHaveText(["Saturday"]);
+  // Last week's night doesn't need its year; last January's does.
+  await expect(page.locator(".titem", { hasText: "December" })).toContainText("Sat 4:00 PM · 8 teams");
+  await expect(page.locator(".titem", { hasText: "Last January" })).toContainText("Sat, 2026 · 4:00 PM · 8 teams");
+  await patch("tournaments/ny", { finalizedAt: null });
+  await expect(names("Tonight")).toHaveText(["New Year"]);
+  await at("2027-01-01T03:00"); // nobody finalized it
+  await expect(names("Past nights")).toHaveText(["New Year", "December", "Last January"]);
+  await expect(names("Tonight")).toHaveCount(0);
+});
+
 test("Home puts tonight first, then what's coming; a new night starts like the last one", async ({ page, omar }) => {
   expect(omar).toBeTruthy();
   await seedRatings();
@@ -70,6 +95,7 @@ test("Home puts tonight first, then what's coming; a new night starts like the l
   await expect(page.getByRole("region", { name: "Tonight" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "Coming up" }).locator("h3")).toHaveText(["Test Night", "Later"]);
   await expect(page.getByRole("region", { name: "Past nights" }).locator("h3")).toHaveText(["new", "old"]);
+  await patch("tournaments/new", { finalizedAt: null });
   await page.clock.setFixedTime(new Date("2026-12-19T22:30:00Z")); // 00:30 in Cairo: they're still playing
   await page.reload();
   await expect(page.getByRole("region", { name: "Tonight" }).locator("h3")).toHaveText(["new"]);

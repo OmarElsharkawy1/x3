@@ -6,7 +6,7 @@ import { slotTime, timeRange } from "../lib/schedule";
 import { nightToday } from "../lib/signup";
 import type { Tournament } from "../lib/types";
 import { finishTime, teamCount } from "../lib/cup";
-import { isOn } from "../lib/night";
+import { isOn, isOver } from "../lib/night";
 import Icon from "../components/Icon";
 import Loading from "../components/Loading";
 import NightRow from "../components/NightRow";
@@ -29,14 +29,15 @@ function Dashboard() {
   const { membership, user } = useSessionContext();
   const list = useClubTournaments(membership!.clubId);
   const canMoney = useCanSeeMoney(membership, user?.uid);
-  // A night runs past midnight: it stays "Tonight" until 5 AM.
+  // A night runs past midnight: it stays "Tonight" until it's finalized, or long after it should have ended.
   const now = useNow();
   const today = nightToday(now);
   const nights = list ?? []; // newest first
+  const ahead = nights.filter((t) => !isOver(t, now));
   const sections: [string, Tournament[]][] = [
-    ["Tonight", nights.filter((t) => t.date === today)],
-    ["Coming up", nights.filter((t) => t.date > today).reverse()],
-    ["Past nights", nights.filter((t) => t.date < today)],
+    ["Tonight", ahead.filter((t) => t.date === today)],
+    ["Coming up", ahead.filter((t) => t.date > today).reverse()],
+    ["Past nights", nights.filter((t) => isOver(t, now))],
   ];
   return (
     <>
@@ -47,7 +48,7 @@ function Dashboard() {
           {canMoney && <Link className="act" to="/finances"><Icon name="wallet" />Finances</Link>}
         </div>
       </PageHead>
-      <Suspense><Waiting nights={nights.filter((t) => t.date >= today)} /></Suspense>
+      <Suspense><Waiting nights={ahead} /></Suspense>
       {list === null && <Loading what="tournaments" />}
       {list?.length === 0 && (
         <div className="card empty">

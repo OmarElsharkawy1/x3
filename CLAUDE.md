@@ -64,7 +64,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 - **Make balanced teams** (`src/lib/makeTeams.ts`): from the night's list and the club's ratings, strongest with weakest, groups dealt in a zig-zag, partners from the last 3 nights kept apart, and a right with a left (two rights or two lefts cost less than repeating a partner; it names the pairs left; both sides, or no side, goes with anyone); "Make different teams" gives another as close. It says who has no rating at the club yet (they count as 1000). Nothing is saved until **Save teams**. Not offered on typed-name nights, finalized nights, once any score is in, or with too many on the list.
 - **Results image** (next to Schedule image, once the final is decided): champions, the knockouts and the group tables. The organizer who types the final's last score gets it right there, under the final (`ChampionsNote`).
 - **Ranking extras:** ▲/▼ is what the club's last finalized night did (`useLastNight`: read from the server once per phone and ranking, then remembered, to save reads). A player's page has won/drawn/lost, games won, best partner (2+ matches together) and a rating chart, all from the matches loaded.
-- **Home** lists Tonight (until 5 AM), Coming up and Past nights. A new night starts with the last one's size and match length.
+- **Home** lists Tonight, Coming up and Past nights. A night leaves Tonight (and a player's Coming up) as soon as it's **finalized**, else 3 hours after its planned end, and by 5 AM at the latest (`isOver`; Omar: a finished night was still highlighted at 3 AM). A row shows its year only when it could be mistaken (`yearToShow`). A new night starts with the last one's size and match length.
 - **Backup** (Admins page, the owner only): downloads one JSON file with everything the club has. The free plan makes no backups. Restoring is by hand.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting"), the round on now marked. The names scroll with the rest (Omar's choice: don't pin them).
 - **Schedule image:** offered only once every team has its two players (`teamsFull`; Omar: "remove the option to generate a schedule until the teams are full"), to organizers and players alike; an old typed name counts as a whole team. A PNG drawn on a canvas. Tapping it (or **Results image**) opens it in the app to look at (`ImageViewer`, a `<dialog>`, so Android's Back closes it; Omar: "view the schedule image without sharing it. And to download it"): a tap zooms in to where you tapped, and **Share** (the phone's share sheet, WhatsApp) and **Download** are under it. On the iPhone's Home Screen app there's no Download, because there it does nothing or leaves you on a page with no way back: it says "To save it to Photos, tap Share, then Save Image." **Share results image** under the final still shares in one tap. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
@@ -107,7 +107,7 @@ src/lib/cup.ts           the 12-team cup: CUP_GROUPS, CUP_SEATS, CUP_QF, buildCu
 src/lib/names.ts         tidyName(), nameKey(), checkName(), shortName(), nicknameFormatError(), checkNickname(), displayShort() (nickname or short form), pickerOptions() (suggestions, did you mean, add), searchPlayers() (the search boxes)
 src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, takenBy) and teamLabels() (full/short team names)
 src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), hasTeams(), teamsFull(), nightRows()
-src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), timeRange(), restingSlot()
+src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), timeRange(), restingSlot(), yearToShow()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
 src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts)
 src/lib/imageFile.ts     what happens to a drawn picture: canShareFile(), shareFile(), downloadFile(), shareOrDownload()
@@ -118,7 +118,7 @@ src/lib/buildInfo.ts     formatBuildTime() for the version line (__BUILD_TIME__ 
 src/lib/rating.ts        ratings per club: constants (start 1000, K 48/32, NEW under 5), expected(), ratedGames(), nightKey(), eventId(), finalizeCheck(), replay(),
                          clubStanding(), clubRanking(), mainClub()
 src/lib/shareLink.ts     shareLink(), shareText(): the share sheet, or copy
-src/lib/night.ts         the night as it's played: isFinished(), currentSlot(), liveSlot(), resolveMatches(), myNight(), whenNext(), isOn() (Home's "On now")
+src/lib/night.ts         the night as it's played: isFinished(), currentSlot(), liveSlot(), resolveMatches(), myNight(), whenNext(), isOn() (Home's "On now"), isOver() (behind us: off Tonight)
 src/lib/pasteList.ts     parseList() (message → names, who's out or a reserve, skipped lines), matchName(), readList() (both, against the player list), listText() (back again)
 src/lib/makeTeams.ts     makeTeams() (balanced teams), pairKey()
 src/lib/playerStats.ts   playerStats(), ratingLine(), nightChanges()

@@ -1,6 +1,7 @@
 // A night as it's being played: which round is on, and one player's own matches.
 import { cupBracket, CUP_QF, CUP_SLOTS } from "./cup";
 import { restingSlot, roundCount } from "./schedule";
+import { nightToday } from "./signup";
 import { bracket, groupDone, hasResult, koWinner } from "./standings";
 import type { Match, Team, Tournament } from "./types";
 
@@ -59,6 +60,10 @@ export function isOn(t: Tournament, now: Date): boolean {
 
 /** Nights run late: how long after the planned end a round can still be "on now". */
 const LATE_MINUTES = 180;
+
+/** Whether the night is behind us: finalized, or well past its planned end, or its day is over (that's at 5 AM). */
+export const isOver = (t: Tournament, now: Date): boolean =>
+  t.finalizedAt != null || t.date < nightToday(now) || minutesInto(t, now) > plannedMinutes(t) + LATE_MINUTES;
 
 /** The slot to mark "On now": null before the night (unless scores are already in), after it, or on one never played. */
 export function liveSlot(t: Tournament, matches: Match[], now: Date): number | null {

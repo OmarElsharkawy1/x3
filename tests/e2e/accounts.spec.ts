@@ -180,6 +180,21 @@ test("the Players page: approve as someone else, a name that's taken, and saying
   expect((await list("players"))).toHaveLength(31);
 });
 
+test("a night that's over isn't coming up any more on a player's own page", async ({ page, omar }) => {
+  expect(omar).toBeTruthy();
+  await seedNight("ny", { name: "New Year", date: "2026-12-31", teams: true, paid: ["p7"] });
+  await page.clock.setFixedTime(new Date("2027-01-01T00:30:00+02:00")); // running late, past midnight
+  await page.goto("/t/ny");
+  await linkPlayer(await signInAs(page, HODA), "p7");
+  await page.goto("/");
+  const coming = page.getByRole("region", { name: "Coming up" });
+  await expect(coming).toContainText("New Year");
+  await expect(coming).toContainText("You're on the list, and you've paid");
+  await patch("tournaments/ny", { finalizedAt: 1 });
+  await expect(coming).toContainText("No nights to join yet");
+  await expect(coming.locator(".titem")).toHaveCount(0);
+});
+
 test("an organizer fills in a player's side and male or female, and disconnects an account", async ({ page, omar }) => {
   expect(omar).toBeTruthy();
   await linkPlayer("u9", "p2");
