@@ -72,7 +72,7 @@ Your app is live at `https://<project-id>.web.app`.
 2. **Admins** (top bar) → invite your co-organizers by their Google email. They become admins the first time they sign in.
 3. **+ New tournament** → date, start time, 8, 10 or 12 teams.
 4. On its **Teams** tab, add the night's players (or **Paste a list** from WhatsApp), then **Make balanced teams** or pick them yourself.
-5. **Share link** for players, **Schedule image** for WhatsApp, and enter games on each match card. After the final: **Results image**, then **Finalize night** to update the rankings.
+5. **Share link** for players, **Schedule image** for WhatsApp (once every team has two players), and enter games on each match card. After the final: **Results image**, then **Finalize night** to update the rankings.
 6. Now and then, **Admins → Download a backup**: the free plan makes none.
 
 ## Project layout

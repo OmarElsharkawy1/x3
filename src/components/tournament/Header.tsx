@@ -3,6 +3,7 @@ import { useNav } from "../../nav";
 import { deleteTournament, updateTournament } from "../../data/api";
 import { nightDate, slotTime, timeRange } from "../../lib/schedule";
 import { teamCount } from "../../lib/cup";
+import { teamsFull } from "../../lib/nightPlayers";
 import { hasResult, koWinner } from "../../lib/standings";
 import { shareLink } from "../../lib/shareLink";
 import type { Match, Team, Tournament } from "../../lib/types";
@@ -12,7 +13,7 @@ import Icon from "../Icon";
 import PageHead from "../PageHead";
 import { useNightImage } from "./useNightImage";
 
-/** Title, progress, and what you can do with the night: share its link, results (once there's a champion) and schedule, and (admins) edit it. */
+/** Title, progress, and what you can do with the night: share its link, results (once there's a champion) and schedule (once every team is full), and (admins) edit it. */
 export default function Header({ t, teams, matches, labels, isAdmin, flash, endTime, editing, onEdit }: {
   t: Tournament; teams: Team[]; matches: Match[]; labels: Labels; isAdmin: boolean; flash: (m: string) => void;
   endTime: string;
@@ -22,6 +23,7 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, endT
   const played = matches.filter(hasResult).length;
   const total = matches.length || 1;
   const finished = koWinner(matches.find((m) => m.id === "F"), "1", "2") !== null; // the final is decided: there are results to share
+  const full = teamsFull(teams, t.teamsPerGroup); // Omar: no schedule to share until the teams are full
 
   const share = () => shareLink(`${location.origin}/t/${t.id}`, t.name, `${t.name} – live scores`, flash);
 
@@ -34,10 +36,10 @@ export default function Header({ t, teams, matches, labels, isAdmin, flash, endT
         <div className="meter"><i style={{ width: `${(played / total) * 100}%` }} /></div>
         <span><b>{played}</b> of {total} played</span>
       </div>
-      <div className={`acts n${2 + Number(finished) + Number(isAdmin)}`}>
+      <div className={`acts n${1 + Number(finished) + Number(full) + Number(isAdmin)}`}>
         <button className="act" onClick={share}><Icon name="share" />Share link</button>
         {finished && <button className="act" onClick={() => void image.share("results")} disabled={image.busy !== null}><Icon name="trophy" />{image.busy === "results" ? "Making…" : "Results image"}</button>}
-        <button className="act" onClick={() => void image.share("schedule")} disabled={image.busy !== null}><Icon name="image" />{image.busy === "schedule" ? "Making…" : "Schedule image"}</button>
+        {full && <button className="act" onClick={() => void image.share("schedule")} disabled={image.busy !== null}><Icon name="image" />{image.busy === "schedule" ? "Making…" : "Schedule image"}</button>}
         {isAdmin && <button className="act" aria-expanded={editing} onClick={() => onEdit(!editing)}><Icon name="edit" />Edit details</button>}
       </div>
     </PageHead>

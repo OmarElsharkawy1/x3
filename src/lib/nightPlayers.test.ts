@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isTypedNight, neededPlayers, nightRows, seatOf } from "./nightPlayers";
+import { isTypedNight, neededPlayers, nightRows, seatOf, teamsFull } from "./nightPlayers";
 import type { Entry, Team } from "./types";
 
 const T = (id: string, playerIds: string[] = [], name = ""): Team =>
@@ -43,6 +43,30 @@ describe("isTypedNight", () => {
   });
   it("ignores a typed name left on seat 5 of an 8-team night", () => {
     expect(isTypedNight([T("A5", [], "Old team"), T("A1")], 4, [])).toBe(false);
+  });
+});
+
+describe("teamsFull", () => {
+  const four = (g: string) => [1, 2, 3, 4].map((s) => T(`${g}${s}`, [`${g}${s}a`, `${g}${s}b`]));
+  const eight = [...four("A"), ...four("B")];
+  const but = (id: string, playerIds: string[], name = "") => eight.map((x) => (x.id === id ? T(id, playerIds, name) : x));
+  it("is true once every team has its two players", () => {
+    expect(teamsFull(eight, 4)).toBe(true);
+  });
+  it("is false while a team is empty or has one player", () => {
+    expect(teamsFull(but("B4", []), 4)).toBe(false);
+    expect(teamsFull(but("B4", ["p1"]), 4)).toBe(false);
+    expect(teamsFull(but("B4", ["p1"], "Old name"), 4)).toBe(false);
+  });
+  it("counts only the seats the night uses", () => {
+    expect(teamsFull([...eight, T("A5"), T("B5")], 4)).toBe(true);
+    expect(teamsFull([...eight, T("A5"), T("B5")], 5)).toBe(false);
+  });
+  it("takes an old typed name as a whole team", () => {
+    expect(teamsFull(but("A1", [], "Omar & Ali"), 4)).toBe(true);
+  });
+  it("is false for a night with no teams at all", () => {
+    expect(teamsFull([], 4)).toBe(false);
   });
 });
 

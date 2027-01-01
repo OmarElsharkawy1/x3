@@ -67,7 +67,7 @@ There is a full SRS for the future product (Flutter + Firebase, player accounts,
 - **Home** lists Tonight (until 5 AM), Coming up and Past nights. A new night starts with the last one's size and match length.
 - **Backup** (Admins page, the owner only): downloads one JSON file with everything the club has. The free plan makes no backups. Restoring is by hand.
 - **Teams tab:** each team's own schedule (court and opponent per round, or "Resting"), the round on now marked. The names scroll with the rest (Omar's choice: don't pin them).
-- **Schedule image:** a PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
+- **Schedule image:** offered only once every team has its two players (`teamsFull`; Omar: "remove the option to generate a schedule until the teams are full"), to organizers and players alike; an old typed name counts as a whole team. A PNG drawn on a canvas, sent through the phone's share sheet (WhatsApp) or downloaded. SH-Padel's nights carry the SH Courts shield next to the X3 Padel mark; other clubs' don't (`VENUES` in `exportImage.ts`, by club id).
 - **PWA:** installable (the tip shows from someone's second visit, never the first), offline Firestore cache (scores entered offline sync later), and an update prompt. Offline, organizers read that their scores are kept and sent; players read that what they see may be out of date.
 - **Finances (private, a temporary tool until the Payments feature):** only in clubs with `finances: true` (X3; not SH-Padel), and there only the owner and the admins the owner switches on (**Can see money** on the Admins page) ever see money. It's meant for Sharkawy (owner), Hagar and Anas. The rules enforce it, not just the screens.
   - **Money tab** on each tournament (4th tab): one fixed fee per player (EGP), who paid, Courts / Snacks / Other expenses, profit (or loss) and where it goes. A night with a list counts Paid from the list ("Paid 2 of 3 · Collected 600 · Owed 300", "Not paid yet: …", "Tick who paid on the Teams tab."). A night with no list (older nights, typed teams with two rows each) keeps its own Paid ticks here; they use arrayUnion/arrayRemove so two people ticking at once both count.
@@ -106,7 +106,7 @@ src/lib/clubs.ts         clubIdsOf(user) (the clubs listed on a user record)
 src/lib/cup.ts           the 12-team cup: CUP_GROUPS, CUP_SEATS, CUP_QF, buildCupMatches(), cupBracket(), cupScoreError(), cupEndTime()
 src/lib/names.ts         tidyName(), nameKey(), checkName(), shortName(), nicknameFormatError(), checkNickname(), displayShort() (nickname or short form), pickerOptions() (suggestions, did you mean, add), searchPlayers() (the search boxes)
 src/lib/teamPlayers.ts   seat state for the pickers (fromTeams, toPlayerIds, takenBy) and teamLabels() (full/short team names)
-src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), hasTeams(), nightRows()
+src/lib/nightPlayers.ts  the night's list: neededPlayers(), seatOf(), isTypedNight(), hasTeams(), teamsFull(), nightRows()
 src/lib/schedule.ts      ROUNDS (round-robin tables), buildMatches(), slotTime(), endTime(), timeRange(), restingSlot()
 src/lib/standings.ts     standings(), groupDone(), koWinner(), bracket()
 src/lib/exportImage.ts   renderScheduleImage(), renderResultsImage() canvas PNGs (8/10-team and cup layouts) + shareOrDownload()
